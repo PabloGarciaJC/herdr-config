@@ -21,6 +21,71 @@ const LOG_LIMIT = 500
 const READ = ['--no-optional-locks', '-c', 'core.quotepath=false']
 // History filters, picked from the filter menu (a popup, so they travel through shared).
 const LOG_OPTS = 'deck.git.log'
+// Compare view: the branch the current one is compared with (picked from a popup menu, so shared).
+const CMP_BASE = 'deck.git.cmpBase'
+// The menu hands it over as { branch, at } (it spreads the value into an object and stamps `at`).
+const cmpBase = () => {
+  const v = shared(CMP_BASE)
+  return typeof v?.branch === 'string' && v.branch ? v.branch : 'master'
+}
+
+// The compare tree is built once per comparison (sorting thousands of paths is too slow for a frame);
+// a frame only walks the open folders. Same rows and keys as lib/tree.js (single-child chains joined).
+function cmpTree(files) {
+  const root = { dirs: new Map(), files: [] }
+  for (const f of files) {
+    const parts = f.path.split('/')
+    let node = root
+    for (let i = 0; i < parts.length - 1; i++) {
+      let next = node.dirs.get(parts[i])
+      if (!next) node.dirs.set(parts[i], (next = { dirs: new Map(), files: [] }))
+      node = next
+    }
+    node.files.push(f)
+  }
+  const keys = []
+  const seal = (node, prefix) => {
+    let count = node.files.length
+    // left: something of this folder exists in the current branch (not only deletions); right: in the base.
+    let left = node.files.some((f) => f.st !== 'D')
+    let right = node.files.some((f) => f.st !== 'A')
+    const dirs = []
+    for (const name of [...node.dirs.keys()].sort()) {
+      let child = node.dirs.get(name)
+      let label = name
+      let path = prefix ? `${prefix}/${name}` : name
+      while (child.files.length === 0 && child.dirs.size === 1) {
+        const [next, inner] = child.dirs.entries().next().value
+        label += `/${next}`
+        path += `/${next}`
+        child = inner
+      }
+      const key = `compare:${path}`
+      keys.push(key)
+      const sealed = seal(child, path)
+      count += sealed.count
+      left = left || sealed.left
+      right = right || sealed.right
+      dirs.push({ key, label, node: sealed })
+    }
+    return { dirs, files: node.files.sort((a, b) => (a.path < b.path ? -1 : 1)), count, left, right }
+  }
+  return { root: seal(root, ''), keys }
+}
+
+function cmpRows(tree, folded) {
+  const out = []
+  const walk = (node, depth) => {
+    for (const d of node.dirs) {
+      const open = !folded.has(d.key)
+      out.push({ dir: true, key: d.key, label: d.label, depth, count: d.node.count, open, left: d.node.left, right: d.node.right })
+      if (open) walk(d.node, depth + 1)
+    }
+    for (const f of node.files) out.push({ file: f, depth })
+  }
+  walk(tree.root, 0)
+  return out
+}
 const logOpts = () => {
   const o = shared(LOG_OPTS) ?? {}
   return { firstParent: Boolean(o.firstParent), branch: o.branch ?? true } // active branch only unless turned off in the menu
@@ -124,6 +189,7 @@ export class Git {
     this.detail = null
     this.rows = []
     this.q = ''
+    this.cmp = null // compare view: { key, base, files, ahead, behind, branches, error }
     this.filterInput = new Field('Filter commits').on('change', (_e, cx) => { this.q = this.filterInput.value(); cx.notify() })
     if (checking()) return
     cx.timer.every(10_000, (cx) => {
@@ -153,6 +219,7 @@ export class Git {
     this.detail = null
     this.rows = []
     this.error = null
+    this.cmp = null
     this.watch?.cancel()
     this.watch = null
     this.watchKey = null
@@ -264,6 +331,7 @@ export class Git {
         } else {
           const args = sel.mode === 'staged' ? ['diff', '--cached', '-M', '--no-color', '--no-ext-diff', '--', sel.path]
             : sel.mode === 'unstaged' ? ['diff', '--no-color', '--no-ext-diff', '--', sel.path]
+              : sel.mode === 'compare' ? ['diff', '-M', '--no-color', '--no-ext-diff', `${sel.base}...HEAD`, '--', ...(sel.orig ? [sel.orig] : []), sel.path]
               : ['show', '--format=', '-M', '--first-parent', '--no-color', '--no-ext-diff', sel.sha, '--', sel.path]
           const r = await exec('git', [...READ, ...args], { cwd: root, on: this.on })
           text = r.stdout
@@ -308,6 +376,161 @@ export class Git {
       cx.notify()
     })
     cx.notify()
+  }
+
+  /** Loads what the current branch changed since it left `base` (git diff base...HEAD). */
+  loadCompare(cx) {
+    const base = cmpBase()
+    const key = JSON.stringify([this.key, this.info.root, this.head, base])
+    if (this.cmp?.key === key) return
+    this.cmp = { key, base, files: null }
+    const root = this.info.root
+    cx.spawn(async (cx) => {
+      const run = (args) => exec('git', [...READ, '-c', 'diff.renameLimit=20000', ...args], { cwd: root, on: this.on })
+      const range = `${base}...HEAD`
+      const [num, names, counts, heads] = await Promise.all([
+        run(['diff', '--numstat', '-z', '-M', range]),
+        run(['diff', '--name-status', '-z', '-M', range]),
+        run(['rev-list', '--left-right', '--count', range]),
+        run(['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads']),
+      ]).catch((e) => [{ code: 1, stderr: String(e) }, {}, {}, {}])
+      if (this.cmp?.key !== key) return
+      const branches = heads.code === 0 ? heads.stdout.split('\n').filter(Boolean) : []
+      if (num.code !== 0) {
+        this.cmp = { key, base, files: [], branches, error: (num.stderr || '').trim().split('\n').pop() || tr('Compare failed') }
+        return cx.notify()
+      }
+      const status = new Map()
+      const tok = (names.stdout ?? '').split('\0')
+      for (let i = 0; i < tok.length; i++) {
+        const st = tok[i]
+        if (!st) continue
+        if (st[0] === 'R' || st[0] === 'C') { status.set(tok[i + 2], st[0]); i += 2 } else { status.set(tok[i + 1], st[0]); i++ }
+      }
+      const [behind, ahead] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0]
+      const files = parseNumstatZ(num.stdout).map((f) => ({ ...f, st: status.get(f.path) ?? 'M' }))
+      const tree = cmpTree(files)
+      // Every comparison opens with all its folders expanded; ⊟ closes them all.
+      for (const k of tree.keys) this.folded.delete(k)
+      this.cmp = { key, base, files, ahead, behind, branches, tree }
+      cx.notify()
+    })
+  }
+
+  /** The branches to compare with, most recently used first. */
+  baseMenu() {
+    const base = cmpBase()
+    const list = (this.cmp?.branches ?? []).filter((b) => b !== this.info.branch).slice(0, 14)
+    this.openMenu([
+      { header: tr('Compare {branch} with', { branch: this.info.branch }) },
+      ...list.map((b) => ({ label: b, check: b === base, do: { shared: CMP_BASE, value: { branch: b } } })),
+    ], 280)
+  }
+
+  compare(t, cx) {
+    this.loadCompare(cx)
+    const c = this.cmp
+    const head = h_flex().h(34).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).font_family(MONO).text_size(11.5)
+      .child(div().text_color(t.fg2).child(this.info.branch))
+      .child(div().text_color(t.dim).child(tr('vs')))
+      .child(h_flex().id('g-cmp-base').h(22).px(8).gap(5).items_center().rounded(6).border_1().border_color(t.line2).bg(t.raised).cursor_pointer()
+        .hover((st) => st.bg(t.hover)).tooltip(tr('Pick the branch to compare with'))
+        .on_click(() => this.baseMenu())
+        .child(icon('branch', 12).text_color(t.accent)).child(div().max_w(180).truncate().text_color(t.fg2).child(c?.base ?? cmpBase())).child(div().text_color(t.dim).child('▾')))
+      .when(Boolean(c?.files?.length) || c?.ahead > 0, (el) => el.child(div().text_color(t.muted).tooltip(tr('commits only in {a} / only in {b}', { a: this.info.branch, b: c.base }))
+        .child(`↑${c.ahead} ↓${c.behind}`)))
+      .child(div().flex_1())
+    if (!c?.files) return v_flex().size_full().child(head).child(div().p(20).child(mono(t, tr('Comparing…'), 12)))
+    if (c.error) return v_flex().size_full().child(head).child(div().p(20).child(mono(t, c.error, 12)))
+    // Building the tree of thousands of files costs ~20 ms: rebuilt only when files, filter, view or folds change.
+    const q = this.q.trim().toLowerCase()
+    if (this.cmpQ?.files !== c.files || this.cmpQ.q !== q) {
+      // The filter builds its own (smaller) tree once per text typed.
+      const list = q ? c.files.filter((f) => f.path.toLowerCase().includes(q)) : c.files
+      this.cmpQ = {
+        files: c.files, q, list, tree: q ? cmpTree(list) : c.tree,
+        add: list.reduce((n, f) => n + (f.add ?? 0), 0),
+        del: list.reduce((n, f) => n + (f.del ?? 0), 0),
+      }
+    }
+    const sig = `${this.tree}|${this.foldRev ?? 0}|${this.folded.size}`
+    if (this.cmpView?.from !== this.cmpQ || this.cmpView.sig !== sig) {
+      const { list, tree, add, del } = this.cmpQ
+      this.cmpView = {
+        from: this.cmpQ, sig, list, add, del,
+        keys: this.tree ? tree.keys : [],
+        rows: this.tree ? cmpRows(tree, this.folded) : list.map((f) => ({ file: f })),
+      }
+    }
+    const { list: files, add, del, keys, rows } = this.cmpView
+    const allShut = keys.length > 0 && keys.every((k) => this.folded.has(k))
+    head.child(div().text_color(t.dim).child(`${tr('{n} files', { n: files.length })} · `)).child(div().text_color(t.done).child(`+${add}`)).child(div().text_color(t.blocked).child(`−${del}`))
+      .when(keys.length > 0, (el) => el.child(div().id('g-cmp-fold').px(4).text_color(t.accent).cursor_pointer().hover((st) => st.bg(t.hover))
+        .tooltip(allShut ? tr('Expand all') : tr('Collapse all'))
+        .on_click((_e, cx) => { if (allShut) for (const k of keys) this.folded.delete(k); else for (const k of keys) this.folded.add(k); this.foldRev = (this.foldRev ?? 0) + 1; cx.notify() })
+        .child(allShut ? '⊞' : '⊟')))
+    if (!files.length) return v_flex().size_full().child(head).child(div().p(20).child(mono(t, q ? tr('No file matches.') : tr('No differences with {base}.', { base: c.base }), 12)))
+    // Thousands of files: a virtual list, which takes the clicks (its rows can't register handlers).
+    const keyOf = (r) => (r.dir ? `d:${r.key}` : `f:${r.file.path}`)
+    const titles = h_flex().h(26).flex_none().border_b(1).border_color(t.border).font_family(MONO).text_size(11).text_color(t.muted)
+      .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).text_color(t.accent)).child(div().truncate().child(this.info.branch)))
+      .child(div().w(1).h_full().bg(t.border))
+      .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).text_color(t.accent)).child(div().truncate().child(c.base)))
+      .child(div().w(44).flex_none())
+    return v_flex().size_full().min_h(0).child(head).child(titles)
+      .child(v_flex().flex_1().min_h(0).relative()
+        .child(uniform_list('g-cmp', rows.length, (i) => keyOf(rows[i]), (range) => rows.slice(range.start, range.end)
+          .map((r) => this.compareRow(t, r, this.tree)))
+          .flex_1().min_h(0).w_full().pr(12)
+          .on_item_click((k, cx) => {
+            if (k.startsWith('d:')) {
+              const key = k.slice(2)
+              if (this.folded.has(key)) this.folded.delete(key); else this.folded.add(key)
+              this.foldRev = (this.foldRev ?? 0) + 1
+              return cx.notify()
+            }
+            const f = c.files.find((x) => x.path === k.slice(2))
+            if (f) this.pick(cx, { path: f.path, orig: f.orig, mode: 'compare', base: c.base })
+          })
+          .on_item_secondary_click((k) => { if (k.startsWith('f:')) this.menuFor(k.slice(2)) }))
+        .child(Scrollbar.vertical('g-cmp').absolute().inset_0()))
+  }
+
+  /** One aligned row of the side-by-side compare: current branch on the left, base on the right. */
+  compareRow(t, r, tree) {
+    const pad = (depth) => (tree ? 10 + depth * 14 : 10)
+    const empty = () => div().flex_1().min_w(0).h_full().bg(t.line2 + '22')
+    const half = (el) => el.flex_1().min_w(0).h_full().items_center().gap(6)
+    if (r.dir) {
+      const side = (here) => !here ? empty()
+        : half(h_flex()).pl(pad(r.depth)).pr(8)
+          .child(div().w(12).flex_none().text_center().text_size(10).text_color(t.dim).child(r.open ? '▾' : '▸'))
+          .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(12).text_color(t.muted).child(r.label))
+      return h_flex().id(`gcmp-${r.key}`).h(26).flex_none().cursor_pointer().hover((s) => s.bg(t.hover))
+        .child(side(r.left))
+        .child(div().w(1).h_full().flex_none().bg(t.border))
+        .child(side(r.right))
+        .child(div().w(44).flex_none().pr(8).text_right().font_family(MONO).text_size(11).text_color(t.dim).child(String(r.count)))
+    }
+    const f = r.file
+    const on = this.sel?.mode === 'compare' && this.sel.path === f.path
+    const name = (path) => (tree ? basename(path) : path)
+    const color = f.st === 'A' ? t.add : f.st === 'D' ? t.del : f.st === 'R' ? t.accent : t.warn
+    const left = f.st === 'D' ? empty()
+      : half(h_flex()).pl(pad(r.depth) + 12).pr(8)
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(color).child(name(f.path)))
+        .when(f.add > 0, (el) => el.child(div().flex_none().font_family(MONO).text_size(11).text_color(t.add).child(`+${f.add}`)))
+    const right = f.st === 'A' ? empty()
+      : half(h_flex()).pl(pad(r.depth) + 12).pr(8)
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(color).child(name(f.orig ?? f.path)))
+        .when(f.del > 0, (el) => el.child(div().flex_none().font_family(MONO).text_size(11).text_color(t.del).child(`−${f.del}`)))
+    return h_flex().id(`gcmp-f-${f.path}`).h(26).flex_none().cursor_pointer()
+      .bg(on ? t.selected : '#00000000').hover((s) => s.bg(on ? t.selected : t.hover))
+      .tooltip(f.orig ? `${f.orig} → ${f.path}` : f.path)
+      .child(left)
+      .child(div().w(1).h_full().flex_none().bg(t.border))
+      .child(right)
+      .child(div().w(44).flex_none().pr(8).text_right().font_family(MONO).text_size(10.5).font_bold().text_color(color).child(f.add === null ? 'bin' : f.st))
   }
 
   setSplit(v, cx) {
@@ -382,7 +605,7 @@ export class Git {
   // ---- view
 
   /** depth: the file's level in the tree view (the folder shows the path, so the row has none); null in the flat list. */
-  fileRow(t, f, mode, cx, depth = null) {
+  fileRow(t, f, mode, cx, depth = null, virtual = false) {
     const dir = parentDir(f.path)
     const on = this.sel?.path === f.path && this.sel?.mode === mode
     const inTree = depth !== null
@@ -390,8 +613,10 @@ export class Git {
       .bg(on ? t.selected : '#00000000').hover((s) => s.bg(on ? t.selected : t.hover))
       .when(on, (el) => el.border_l(2).border_color(t.accent))
       .tooltip(f.orig ? `${f.orig} → ${f.path}` : f.path)
-      .on_click((_e, cx) => this.pick(cx, { path: f.path, mode, sha: f.sha }))
-      .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); this.menuFor(f.path) })
+      // Rows of a virtual list can't register handlers: the list takes the clicks.
+      .when(!virtual, (el) => el
+        .on_click((_e, cx) => this.pick(cx, { path: f.path, mode, sha: f.sha }))
+        .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); this.menuFor(f.path) }))
       .child(div().w(14).flex_none().text_center().font_family(MONO).text_size(10.5).font_bold().text_color(ST_COLOR(t, f.st)).child(f.st === '?' ? 'U' : f.st))
       .child(inTree
         ? div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.fg2).child(basename(f.path))
@@ -401,14 +626,14 @@ export class Git {
   }
 
   /** A folder row of the tree view: click to fold or unfold it. */
-  folderRow(t, r) {
+  folderRow(t, r, virtual = false) {
     return h_flex().id(`gdir-${r.key}`).h(26).flex_none().pl(12 + r.depth * 14).pr(10).gap(6).items_center().cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => {
+      .when(!virtual, (el) => el.on_click((_e, cx) => {
         if (this.folded.has(r.key)) this.folded.delete(r.key)
         else this.folded.add(r.key)
         cx.notify()
-      })
+      }))
       .child(div().w(12).flex_none().text_center().text_size(10).text_color(t.dim).child(r.open ? '▾' : '▸'))
       .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(12).text_color(t.muted).child(r.label))
       .child(div().flex_none().font_family(MONO).text_size(11).text_color(t.dim).child(String(r.count)))
@@ -495,7 +720,7 @@ export class Git {
         .child(iconButton(t, 'g-back', 'back', this.detail ? tr('Back to commit') : tr('Close'), (_e, cx) => { this.sel = null; cx.notify() }, { size: 24, glyph: 13 }))
         .child(div().flex_none().max_w(200).truncate().text_size(12.5).font_semibold().child(basename(sel.path)))
         .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11).text_color(t.dim)
-          .child(sel.mode === 'commit' ? `${sel.sha.slice(0, 7)} · ${sel.path}` : `${{ staged: tr('staged'), unstaged: tr('unstaged'), untracked: tr('untracked') }[sel.mode]} · ${sel.path}`))
+          .child(sel.mode === 'commit' ? `${sel.sha.slice(0, 7)} · ${sel.path}` : sel.mode === 'compare' ? `${sel.base}...HEAD · ${sel.path}` : `${{ staged: tr('staged'), unstaged: tr('unstaged'), untracked: tr('untracked') }[sel.mode]} · ${sel.path}`))
         .child(this.ghost(t, 'g-split', 'split', tr('Split'), this.split, (cx) => this.setSplit(!this.split, cx)))
         .child(this.ghost(t, 'g-wrap', 'wrap', tr('Wrap'), this.wrap, (cx) => { this.wrap = !this.wrap; save('git.wrap', this.wrap); cx.notify() }))
         .child(iconButton(t, 'g-close', 'x', tr('Close'), (_e, cx) => { this.sel = null; this.commit = sel.mode === 'commit' ? this.commit : null; cx.notify() }, { size: 24, glyph: 12 })))
@@ -543,10 +768,12 @@ export class Git {
       .child(h_flex().px(12).pt(10).pb(4).gap(8).items_center().child(label(t, tr('Files'))).child(label(t, String(d.files.length), undefined, t.dim))
         .child(div().flex_1())
         // One toggle, like VS Code's explorer: ⊞ opens every folder, ⊟ closes them all.
+        // Only in tree view: in the flat list there are no folders to fold.
         .child((() => {
+          if (!this.tree) return div()
           const keys = treeRows(d.files, new Set(), 'commit').filter((r) => r.dir).map((r) => r.key)
           const allShut = keys.length > 0 && keys.every((k) => this.folded.has(k))
-          return div().id('g-fold-toggle').px(4).text_color(t.muted).cursor_pointer().hover((st) => st.text_color(t.foreground))
+          return div().id('g-fold-toggle').px(4).text_color(t.accent).cursor_pointer().hover((st) => st.bg(t.hover))
             .tooltip(allShut ? tr('Expand all') : tr('Collapse all'))
             .on_click((_e, cx) => { if (allShut) this.folded.clear(); else for (const k of keys) this.folded.add(k); cx.notify() })
             .child(allShut ? '⊞' : '⊟')
@@ -604,14 +831,15 @@ export class Git {
       .child(h_flex().h(40).flex_none().px(8).gap(2).items_center().border_b(1).border_color(t.border)
         .child(tab('changes', tr('Changes'), i.files.length))
         .child(tab('history', tr('History'), this.commits.length >= LOG_LIMIT ? `${LOG_LIMIT}+` : this.commits.length))
+        .child(tab('compare', tr('Compare'), this.cmp?.files?.length || undefined))
         .child(div().flex_1())
-        .child(this.ghost(t, 'g-tree', 'tree', tr('Tree'), this.tree, (cx) => { this.tree = !this.tree; save('git.tree', this.tree); cx.notify() }))
-        .when(this.view === 'history', (el) => el.child(h_flex().w(170).h(28).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.line2).bg(t.panel2)
+        .child(this.ghost(t, 'g-tree', 'tree', tr('Tree'), this.tree, (cx) => { this.tree = !this.tree; if (this.tree) { this.folded.clear(); this.foldRev = (this.foldRev ?? 0) + 1 } save('git.tree', this.tree); cx.notify() }))
+        .when(this.view === 'history' || this.view === 'compare', (el) => el.child(h_flex().w(170).h(28).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.line2).bg(t.panel2)
           .child(icon('search', 13).text_color(t.dim))
           .child(div().flex_1().min_w(0).h_full().on_mouse_down('left', (_e, cx) => cx.stop_propagation()).child(Input.new(this.filterInput.state()).h_full().text_size(12).text_color(t.foreground))))
-          .child(iconButton(t, 'g-filter', 'filter', tr('History filters'), () => this.filterMenu(), { on: opts.firstParent || opts.branch }))))
+          .when(this.view === 'history', (el) => el.child(iconButton(t, 'g-filter', 'filter', tr('History filters'), () => this.filterMenu(), { on: opts.firstParent || opts.branch })))))
       .child(div().flex_1().min_h(80).relative()
-        .child(this.view === 'changes' ? this.changes(t, cx) : this.history(t, cx)))
+        .child(this.view === 'changes' ? this.changes(t, cx) : this.view === 'compare' ? div().absolute().inset_0().child(this.compare(t, cx)) : this.history(t, cx)))
       .when(Boolean(bottom), (el) => el
         .child(div().id('g-split-h').h(5).flex_none().cursor_row_resize().border_t(1).border_color(t.border).hover((s) => s.border_color(t.accent))
           .on_mouse_down('left', (e, cx) => { cx.stop_propagation(); this.drag = { y: e.position.y, h: this.bottomH } }))

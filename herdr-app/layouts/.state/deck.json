@@ -2,15 +2,15 @@
   "nodes": {
     "deck-left": {
       "size": {
-        "px": 294.0
+        "px": 325.0
       }
     },
     "deck-panel": {
-      "active": "deck-system"
+      "active": "deck-git"
     },
     "deck-right": {
       "size": {
-        "px": 517.0
+        "px": 1084.0
       }
     }
   },
