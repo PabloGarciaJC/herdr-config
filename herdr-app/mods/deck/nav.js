@@ -1,0 +1,150 @@
+// Moving between the deck's parts: layout nodes, the panel's pages, and hand-offs between parts.
+import { layout, run, setShared, shared, focused, panes, agents, spaces, theme, settings } from 'herdr'
+import { ACCENT_KEY, isLightTheme, layoutMatchesAccent, withLayoutAccent } from './lib/theme.js'
+
+export const PANELS = [
+  { id: 'files', node: 'deck-files' },
+  { id: 'git', node: 'deck-git' },
+  { id: 'agent', node: 'deck-agent' },
+  { id: 'system', node: 'deck-system' },
+]
+
+export function findNode(node, id) {
+  if (!node || typeof node !== 'object') return null
+  if (node.id === id) return node
+  for (const child of node.children ?? []) {
+    const hit = findNode(child, id)
+    if (hit) return hit
+  }
+  return null
+}
+
+export const shown = (id) => {
+  const n = findNode(layout(), id)
+  return Boolean(n) && !n.hidden
+}
+
+/** The panel page on show, or null when the right column is hidden. */
+export function activePanel() {
+  const root = layout()
+  if (findNode(root, 'deck-right')?.hidden) return null
+  const node = findNode(root, 'deck-panel')?.active
+  return PANELS.find((p) => p.node === node)?.id ?? 'files'
+}
+
+export function showPanel(id) {
+  const p = PANELS.find((x) => x.id === id)
+  if (!p) return
+  run('layout.select', { stack: 'deck-panel', child: p.node })
+  run('layout.show', { id: 'deck-right' })
+}
+
+export const toggle = (id) => run('layout.toggle', { id })
+
+const BOARD_OPEN = 'deck.board.open'
+
+/** Whether the pinned Agent board tab is open across spaces. */
+export const boardOpen = () => Boolean(shared(BOARD_OPEN))
+
+/** Whether the center stack node itself currently points to deck-board. */
+export const onBoardStage = () => findNode(layout(), 'deck-stage')?.active === 'deck-board'
+
+/** Whether the center stack is currently showing the Agent board. */
+export const boardActive = () => boardOpen() && onBoardStage()
+
+export function showBoard() {
+  if (!boardOpen()) setShared(BOARD_OPEN, true)
+  run('layout.select', { stack: 'deck-stage', child: 'deck-board' })
+}
+
+export function showMain() {
+  if (findNode(layout(), 'deck-stage')?.active === 'deck-board') {
+    run('layout.select', { stack: 'deck-stage', child: 'main' })
+  }
+}
+
+export function toggleBoard() {
+  const next = !boardOpen()
+  setShared(BOARD_OPEN, next)
+  run('layout.select', { stack: 'deck-stage', child: next ? 'deck-board' : 'main' })
+}
+
+/** Focuses a tab in the active space, leaving the Agent board when it is on show. */
+export function selectTab(id) {
+  showMain()
+  run('tab.select', { id })
+}
+
+/** Whether the shown layout's colors or focus border need syncing to the active accent and appearance. */
+export function needsLayoutAccentSync(id = shared(ACCENT_KEY)) {
+  const tree = layout()
+  return Boolean(tree) && !layoutMatchesAccent(tree, id, isLightTheme(theme(), settings()))
+}
+
+/** Syncs layout colors (accent, cursor, selection) and pane focus border to the active accent and appearance when out of sync. */
+export function syncLayoutAccent(id = shared(ACCENT_KEY)) {
+  const tree = layout()
+  const light = isLightTheme(theme(), settings())
+  if (!tree || layoutMatchesAccent(tree, id, light)) return
+  const next = withLayoutAccent(tree, id, light)
+  if (next) run('layout.set', { layout: next })
+}
+
+/** Persists the picked Deck accent and syncs layout colors (cursor, selection, dividers) and pane focus border. */
+export function pickAccent(id) {
+  setShared(ACCENT_KEY, id)
+  syncLayoutAccent(id)
+}
+
+/**
+ * The agents column's selection: the focused pane's agent, so it follows tabs and panes. A pick in
+ * the list wins only for an agent without a pane of its own (a helper, shown by peeking).
+ */
+export function selectedAgent() {
+  const list = agents()
+  const f = focused()
+  const onFocus = list.find((a) => a.focused || (f?.pane && a.pane === f.pane))
+  const picked = list.find((a) => a.address === shared('deck.agent'))
+  if (picked && (!picked.pane || !onFocus)) return picked.address
+  return onFocus?.address ?? picked?.address ?? list[0]?.address ?? null
+}
+
+export function pickAgent(a) {
+  setShared('deck.agent', a.address)
+  showMain()
+  if (a.pane) run('pane.focus', { pane: a.pane })
+  else run('terminal.peek', { terminal: a.address })
+}
+
+/** Where the focused terminal is: its space, machine and folder. */
+export function here() {
+  const f = focused()
+  const space = spaces().find((s) => s.active) ?? (f?.space ? spaces().find((s) => s.id === f.space) : null)
+  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null
+  return { space: space?.id ?? f?.space ?? null, on: space?.machine ?? null, cwd: pane?.cwd || f?.cwd || space?.folder || null }
+}
+
+/** The folder picked in Files for a space, or null: the terminal's folder. Git always shows the terminal's. */
+export const pickedRoot = (space) => (space && shared('deck.files.roots')?.[space]) || null
+
+export function pickRoot(space, path) {
+  if (!space) return
+  const roots = { ...(shared('deck.files.roots') ?? {}) }
+  if (path) roots[space] = path
+  else delete roots[space]
+  setShared('deck.files.roots', roots)
+}
+
+/** Ask the Files page to show a file (absolute, on that machine). */
+export function requestFile(path, on) {
+  setShared('deck.files.request', { path, on: on ?? null, at: Date.now() })
+  showPanel('files')
+}
+
+/** Types text at the focused terminal's prompt without pressing Enter (through the clipboard). */
+export function insertIntoTerminal(cx, text) {
+  cx.write_to_clipboard(text)
+  const pane = focused()?.pane ?? panes().find((p) => p.focused)?.pane
+  if (pane) run('pane.focus', { pane })
+  run('terminal.paste')
+}

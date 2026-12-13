@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "palette": [
+    { "title": "Deck: Files", "command": "deck.files", "words": "panel tree" },
+    { "title": "Deck: Git", "command": "deck.git", "words": "panel diff graph history" },
+    { "title": "Deck: Agent", "command": "deck.agent", "words": "panel usage context limits" },
+    { "title": "Deck: Browser", "command": "deck.browser", "words": "web remote chrome google" },
+    { "title": "Deck: Toggle agents column", "command": "deck.left", "words": "sidebar" },
+    { "title": "Deck: Toggle panel", "command": "deck.right", "words": "sidebar files git" }
+  ]
+}

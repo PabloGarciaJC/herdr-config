@@ -1,0 +1,282 @@
+{
+  "id": "rc8279f13034061a090576b753bccd70b",
+  "type": "row",
+  "children": [
+    {
+      "id": "root",
+      "type": "column",
+      "children": [
+        {
+          "id": "deck-body",
+          "type": "row",
+          "children": [
+            {
+              "id": "deck-left",
+              "type": "column",
+              "children": [
+                {
+                  "id": "deck-head",
+                  "type": "block",
+                  "content": {
+                    "mod": "deck",
+                    "props": {
+                      "part": "head"
+                    }
+                  },
+                  "size": {
+                    "px": 40
+                  },
+                  "window_drag": true
+                },
+                {
+                  "id": "deck-lists",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "deck-spaces",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "spaces"
+                        }
+                      },
+                      "size": {
+                        "weight": 1
+                      },
+                      "min": 96
+                    },
+                    {
+                      "id": "deck-agents",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "agents"
+                        }
+                      },
+                      "size": {
+                        "weight": 2
+                      },
+                      "min": 140
+                    }
+                  ],
+                  "divider": {
+                    "width": 1,
+                    "color": "border",
+                    "hover": "accent",
+                    "active": "accent"
+                  }
+                },
+                {
+                  "id": "deck-foot",
+                  "type": "block",
+                  "content": {
+                    "mod": "deck",
+                    "props": {
+                      "part": "foot"
+                    }
+                  },
+                  "size": {
+                    "px": 40
+                  }
+                }
+              ],
+              "size": {
+                "px": 288
+              },
+              "min": 220,
+              "max": 440,
+              "background": "chrome",
+              "resizable": false
+            },
+            {
+              "id": "deck-center",
+              "type": "column",
+              "children": [
+                {
+                  "id": "deck-tabs",
+                  "type": "block",
+                  "content": {
+                    "mod": "deck",
+                    "props": {
+                      "part": "tabs"
+                    }
+                  },
+                  "size": {
+                    "px": 40
+                  },
+                  "window_drag": true
+                },
+                {
+                  "id": "deck-stage",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "header": {
+                            "content": {
+                              "mod": "deck",
+                              "props": {
+                                "part": "pane"
+                              }
+                            },
+                            "height": 32
+                          },
+                          "background": "background",
+                          "border": {
+                            "width": 1,
+                            "color": "border"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "#3a4a1c"
+                          },
+                          "veil": 0.11999999731779099,
+                          "corners": {
+                            "radii": [
+                              8,
+                              8,
+                              8,
+                              8
+                            ],
+                            "outside": "canvas"
+                          },
+                          "gap": 8,
+                          "lone": true
+                        }
+                      },
+                      "background": "canvas",
+                      "padding": 8
+                    },
+                    {
+                      "id": "deck-board",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "board"
+                        }
+                      },
+                      "background": "canvas",
+                      "padding": 8
+                    }
+                  ],
+                  "active": "main"
+                }
+              ],
+              "resizable": false
+            },
+            {
+              "id": "deck-right",
+              "type": "column",
+              "children": [
+                {
+                  "id": "deck-rtabs",
+                  "type": "block",
+                  "content": {
+                    "mod": "deck",
+                    "props": {
+                      "part": "rtabs"
+                    }
+                  },
+                  "size": {
+                    "px": 40
+                  },
+                  "window_drag": true
+                },
+                {
+                  "id": "deck-panel",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "deck-files",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "files"
+                        }
+                      }
+                    },
+                    {
+                      "id": "deck-git",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck-git"
+                      }
+                    },
+                    {
+                      "id": "deck-agent",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "agent"
+                        }
+                      }
+                    },
+                    {
+                      "id": "deck-system",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "system"
+                        }
+                      }
+                    }
+                  ],
+                  "active": "deck-agent"
+                }
+              ],
+              "size": {
+                "px": 543
+              },
+              "min": 340,
+              "max": 1000,
+              "background": "chrome"
+            }
+          ],
+          "divider": {
+            "width": 1,
+            "color": "border",
+            "hover": "accent",
+            "active": "accent"
+          }
+        }
+      ],
+      "title": "Deck",
+      "background": "canvas",
+      "theme": {
+        "light": "deck-light",
+        "dark": "deck"
+      },
+      "font": "JetBrains Mono",
+      "font_size": 13,
+      "ui_font": "Geist",
+      "terminal_padding": [
+        8,
+        14
+      ],
+      "titlebar": "none",
+      "traffic_lights": [
+        14,
+        13
+      ],
+      "preview": "layouts/deck.svg"
+    }
+  ],
+  "theme": {
+    "light": "deck-light",
+    "dark": "deck"
+  },
+  "divider": {
+    "width": 1,
+    "color": "border"
+  }
+}

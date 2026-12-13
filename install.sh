@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Installs this herdr/Deck setup on a machine (WSL2 + herdr-app already installed).
+# Existing files are backed up to ~/.herdr-config-backup-<date> first. Never touches credentials.
+# Options: --no-shortcut (skip the Windows desktop shortcut), --playwright (add the Playwright MCP).
+set -euo pipefail
+cd "$(dirname "$0")"
+. ./paths.sh
+shortcut=1; playwright=0
+for a in "$@"; do
+  case "$a" in
+    --no-shortcut) shortcut=0 ;;
+    --playwright) playwright=1 ;;
+    *) echo "unknown option: $a" >&2; exit 2 ;;
+  esac
+done
+
+backup="$HOME/.herdr-config-backup-$(date +%Y%m%d-%H%M%S)"
+echo "1/6 Copying files (backup of what was there: $backup)"
+echo "$ITEMS" | while IFS='|' read -r repo live; do
+  [ -n "$repo" ] || continue
+  if [ -e "$live" ]; then copy "$live" "$backup/${repo}"; fi
+  copy "$repo" "$live"
+done
+chmod +x "$HOME/.claude/deck-statusline.sh"
+
+echo "2/6 Claude Code statusLine → deck-statusline.sh"
+cfg="$HOME/.claude/settings.json"
+[ -f "$cfg" ] || echo '{}' > "$cfg"
+cp -p "$cfg" "$backup/claude-settings.json" 2>/dev/null || true
+tmp=$(mktemp)
+jq --arg cmd "$HOME/.claude/deck-statusline.sh" '.statusLine = {type: "command", command: $cmd}' "$cfg" > "$tmp" && mv "$tmp" "$cfg"
+
+echo "3/6 Fonts (Noto Sans Symbols for ⏵ and ⎿)"
+fc-cache -f >/dev/null 2>&1 || true
+
+echo "4/6 CLAUDE_CODE_TMPDIR in ~/.bashrc"
+grep -q 'CLAUDE_CODE_TMPDIR' "$HOME/.bashrc" 2>/dev/null || echo 'export CLAUDE_CODE_TMPDIR="$HOME/.claude-tmp"' >> "$HOME/.bashrc"
+mkdir -p "$HOME/.claude-tmp"
+
+if [ "$shortcut" = 1 ] && command -v powershell.exe >/dev/null; then
+  echo "5/6 Windows desktop shortcut «herdr»"
+  local_app=$(powershell.exe -NoProfile -c '$env:LOCALAPPDATA' | tr -d '\r')
+  icodir="$(wslpath "$local_app")/herdr-shortcut"
+  mkdir -p "$icodir" && cp windows/herdr.ico "$icodir/herdr.ico"
+  distro="${WSL_DISTRO_NAME:-Ubuntu}"
+  powershell.exe -NoProfile -c "
+    \$s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop') + '\\herdr.lnk');
+    \$s.TargetPath = 'C:\\Program Files\\WSL\\wslg.exe';
+    \$s.Arguments = '-d $distro --cd ~ -- bash -lc \"exec $HOME/.local/bin/herdr-app\"';
+    \$s.IconLocation = '$local_app\\herdr-shortcut\\herdr.ico';
+    \$s.Save()" >/dev/null
+else
+  echo "5/6 Windows shortcut skipped"
+fi
+
+if [ "$playwright" = 1 ]; then
+  echo "6/6 Playwright MCP (user scope)"
+  claude mcp add playwright --scope user -- npx -y @playwright/mcp@0.0.87 --headless --browser chromium
+  npx -y @playwright/mcp@0.0.87 install-browser chrome-for-testing
+else
+  echo "6/6 Playwright MCP skipped (use --playwright)"
+fi
+
+echo "Done. Restart herdr-app, then check the mods with: herdr-app check $HERDR/mods/deck"

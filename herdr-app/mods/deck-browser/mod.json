@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "overlay": { "kind": "popup", "width": 2, "height": 2 },
+  "palette": [
+    { "title": "Browser: New tab", "command": "mod.open", "args": { "name": "deck-browser" }, "words": "web chrome remote google" }
+  ]
+}
