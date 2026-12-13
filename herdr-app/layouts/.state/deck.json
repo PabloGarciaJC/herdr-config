@@ -6,11 +6,11 @@
       }
     },
     "deck-panel": {
-      "active": "deck-git"
+      "active": "deck-db"
     },
     "deck-right": {
       "size": {
-        "px": 1084.0
+        "px": 1000.0
       }
     }
   },
@@ -243,6 +243,16 @@
                           "mod": "deck",
                           "props": {
                             "part": "system"
+                          }
+                        }
+                      },
+                      {
+                        "id": "deck-db",
+                        "type": "block",
+                        "content": {
+                          "mod": "deck",
+                          "props": {
+                            "part": "db"
                           }
                         }
                       }

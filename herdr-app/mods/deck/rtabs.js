@@ -1,13 +1,17 @@
-// The panel's page tabs: Files, Git, Agent, System.
+// The panel's page tabs: Files, Git, Agent, System, DB.
 import { div } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { agents, exec, watchFolder, window, checking } from 'herdr'
-import { palette, MONO, iconButton, windowButtons, tr } from './ui.js'
+import { palette, MONO, iconButton, windowButtons, tr, load, save } from './ui.js'
 import { PANELS, activePanel, showPanel, toggle, here } from './nav.js'
 import { parseStatusZ } from './lib/gitparse.js'
 
+const ORDER_KEY = 'deck.rtabs.order'
+
 export class PanelTabs {
   constructor(cx) {
+    this.order = load(ORDER_KEY, []) // the page ids in the order the person left them
+    this.drag = null // { id, at }: the tab pressed with the left button, to move it where it is released
     // The Git badge: changed files in the focused terminal's repository. Counted here, so it
     // follows tabs and stays current while the Git page is hidden or not yet opened.
     this.changes = 0
@@ -19,6 +23,24 @@ export class PanelTabs {
 
   close() {
     this.watch?.cancel()
+  }
+
+  /** The pages in the saved order; a page the order doesn't know yet (a new one) goes last. */
+  ordered() {
+    const known = (Array.isArray(this.order) ? this.order : []).map((id) => PANELS.find((p) => p.id === id)).filter(Boolean)
+    return [...known, ...PANELS.filter((p) => !known.includes(p))]
+  }
+
+  /** The tab `id` takes the place of the tab `target` (it lands after it when moved right, before it when moved left). */
+  move(id, target) {
+    const ids = this.ordered().map((p) => p.id)
+    const from = ids.indexOf(id)
+    const to = ids.indexOf(target)
+    if (from < 0 || to < 0 || from === to) return
+    ids.splice(from, 1)
+    ids.splice(to, 0, id)
+    this.order = ids
+    save(ORDER_KEY, ids)
   }
 
   sync(cx) {
@@ -89,12 +111,21 @@ export class PanelTabs {
     const on = activePanel()
     const blocked = agents().filter((a) => a.status === 'blocked').length
     return h_flex().id('deck-rtabs').size_full().items_center().bg(t.chrome).border_b(1).border_color(t.border)
-      .children(PANELS.map((p) => h_flex().id(`rtab-${p.id}`).relative().h_full().px(14).gap(8).flex_none().items_center()
+      .children(this.ordered().map((p) => h_flex().id(`rtab-${p.id}`).relative().h_full().px(14).gap(8).flex_none().items_center()
         .border_r(1).border_color(t.border).font_family(MONO).text_size(11).font_medium()
         .text_color(on === p.id ? t.foreground : t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
+        .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); this.drag = { id: p.id, at: Date.now() } })
+        // Press a tab and release over another: it takes that position (a plain click releases on its own tab).
+        .on_mouse_up('left', (_e, cx) => {
+          const d = this.drag
+          this.drag = null
+          if (!d || d.id === p.id || Date.now() - d.at > 8000) return
+          cx.stop_propagation()
+          this.move(d.id, p.id)
+          cx.notify()
+        })
         .on_click(() => showPanel(p.id))
-        .child({ files: tr('Files'), git: tr('Git'), agent: tr('Agent'), system: tr('System') }[p.id].toUpperCase())
+        .child({ files: tr('Files'), git: tr('Git'), agent: tr('Agent'), system: tr('System'), db: tr('DB') }[p.id].toUpperCase())
         .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().size(6).rounded_full().bg(t.blocked)))
         .when(on === p.id, (el) => el.child(div().absolute().bottom(0).left(0).right(0).h(2).bg(t.accent)))))
       .child(div().flex_1())

@@ -229,6 +229,16 @@
                           "part": "system"
                         }
                       }
+                    },
+                    {
+                      "id": "deck-db",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "db"
+                        }
+                      }
                     }
                   ],
                   "active": "deck-agent"

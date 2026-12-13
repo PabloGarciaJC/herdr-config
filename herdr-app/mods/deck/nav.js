@@ -7,6 +7,7 @@ export const PANELS = [
   { id: 'git', node: 'deck-git' },
   { id: 'agent', node: 'deck-agent' },
   { id: 'system', node: 'deck-system' },
+  { id: 'db', node: 'deck-db' },
 ]
 
 export function findNode(node, id) {
