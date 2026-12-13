@@ -4,7 +4,7 @@
 // `docker exec`, with the root password read inside the container, so no credential is stored here.
 import { div } from 'gpui-kit'
 import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
-import { exec, checking, layout, run, settings, window as win } from 'herdr'
+import { exec, checking, layout, layoutOptions, run, settings, window as win } from 'herdr'
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
 import { activePanel, findNode } from './nav.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
@@ -12,7 +12,11 @@ import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildCh
 const SYSTEM_SCHEMAS = "'mysql','sys','performance_schema','information_schema'"
 const MAX_ROWS = 500 // the most rows a query may bring back
 const SHOWN_ROWS = 200 // the rows drawn (a frame can't lay out thousands of cells)
-const PAGE_SIZE = 50
+/** Rows per page: Settings › DB (a valid choice, else 50). */
+const pageSize = () => {
+  const n = Number(layoutOptions().db_page_size)
+  return [25, 50, 100, 200].includes(n) ? n : 50
+}
 const SCHEMA_CAP = 30000 // lines of the columns query used for suggestions
 const HISTORY_KEY = 'deck.db.history'
 const HISTORY_MAX = 30
@@ -390,7 +394,7 @@ export class Db {
     cx.spawn(async (cx) => {
       try {
         const count = await this.query(this.db, `SELECT COUNT(*) FROM ${ident(table)}${where}`)
-        const t = await this.query(this.db, `SELECT * FROM ${ident(table)}${where}${order} LIMIT ${PAGE_SIZE} OFFSET ${this.page * PAGE_SIZE}`, PAGE_SIZE + 1)
+        const t = await this.query(this.db, `SELECT * FROM ${ident(table)}${where}${order} LIMIT ${pageSize()} OFFSET ${this.page * pageSize()}`, pageSize() + 1)
         if (this.table === table) this.tdata = { cols: t.cols, rows: t.rows, total: Number(count.rows[0]?.[0] ?? 0) }
       } catch (e) {
         if (this.table === table) this.tdata = { error: String(e?.message ?? e) }
@@ -429,7 +433,7 @@ export class Db {
   }
 
   goPage(cx, delta) {
-    const last = Math.max(0, Math.ceil((this.tdata?.total ?? 0) / PAGE_SIZE) - 1)
+    const last = Math.max(0, Math.ceil((this.tdata?.total ?? 0) / pageSize()) - 1)
     const next = Math.min(last, Math.max(0, this.page + delta))
     if (next === this.page) return
     this.page = next
@@ -1124,15 +1128,15 @@ export class Db {
     } else {
       const d = this.tdata
       const total = d?.total ?? 0
-      const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-      const from = total ? this.page * PAGE_SIZE + 1 : 0
-      const to = Math.min(total, (this.page + 1) * PAGE_SIZE)
+      const pages = Math.max(1, Math.ceil(total / pageSize()))
+      const from = total ? this.page * pageSize() + 1 : 0
+      const to = Math.min(total, (this.page + 1) * pageSize())
       body = v_flex().gap(8)
         .child(inputBox(t, this.rowFilter))
         .child(!d ? note(t, tr('Reading the rows…'))
           : d.error ? this.errorLine(t, d.error)
             : v_flex().gap(8)
-              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, wrap: this.wrap, actions: this.rowActions(t), onRow: (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
+              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, wrap: this.wrap, actions: this.rowActions(t), onRow: layoutOptions().db_row_click === false ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
               .child(h_flex().gap(6).items_center()
                 .child(button(t, 'db-prev', '‹', (cx) => this.goPage(cx, -1), { disabled: this.page === 0 }))
                 .child(button(t, 'db-next', '›', (cx) => this.goPage(cx, 1), { disabled: this.page >= pages - 1 }))

@@ -1,5 +1,5 @@
 // Moving between the deck's parts: layout nodes, the panel's pages, and hand-offs between parts.
-import { layout, run, setShared, shared, focused, panes, agents, spaces, theme, settings } from 'herdr'
+import { layout, run, setShared, shared, focused, panes, agents, spaces, theme, settings, layoutOptions } from 'herdr'
 import { ACCENT_KEY, isLightTheme, layoutMatchesAccent, withLayoutAccent } from './lib/theme.js'
 
 export const PANELS = [
@@ -9,6 +9,13 @@ export const PANELS = [
   { id: 'system', node: 'deck-system' },
   { id: 'db', node: 'deck-db' },
 ]
+
+/** The pages Settings › Look leaves on (a page switched off there is hidden); never none, so the panel always has a page. */
+export function enabledPanels() {
+  const o = layoutOptions()
+  const on = PANELS.filter((p) => o[`panel_${p.id}`] !== false)
+  return on.length ? on : PANELS
+}
 
 export function findNode(node, id) {
   if (!node || typeof node !== 'object') return null

@@ -2,7 +2,7 @@
 // (staged, unstaged, untracked) with their diffs; history as a lane graph with commit details.
 import { div, uniform_list, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Scrollbar } from 'gpui-base'
-import { exec, readTextFile, watchFolder, openOverlay, shared, settings, home, notify, window as win, checking } from 'herdr'
+import { exec, readTextFile, watchFolder, openOverlay, shared, settings, home, notify, window as win, checking, layoutOptions } from 'herdr'
 import { palette, MONO, icon, iconButton, label, mono, emptyBox, machineTag, load, save, tr, Field } from './ui.js'
 import { here, hasFiles } from './nav.js'
 import { diffRows, diffView } from './diffview.js'
@@ -17,7 +17,11 @@ const LIGHT_LANES = ['#4d7c0f', '#1d6fd8', '#c96a14', '#8238b8', '#0d8a7e', '#cf
 const H = 26
 const W = 12
 const X0 = 10
-const LOG_LIMIT = 500
+/** Commits History loads: Settings › Git (a valid choice, else 500). */
+const logLimit = () => {
+  const n = Number(layoutOptions().git_log_limit)
+  return [100, 200, 500, 1000].includes(n) ? n : 500
+}
 const READ = ['--no-optional-locks', '-c', 'core.quotepath=false']
 // History filters, picked from the filter menu (a popup, so they travel through shared).
 const LOG_OPTS = 'deck.git.log'
@@ -257,7 +261,7 @@ export class Git {
           run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']),
           run(['rev-list', '--left-right', '--count', 'HEAD...@{upstream}']),
           run(['rev-parse', 'HEAD']),
-          run(logArgs(opts, LOG_LIMIT)),
+          run(logArgs(opts, logLimit())),
         ])
         if (this.key !== key) return
         const files = st.code === 0 ? parseStatusZ(st.stdout) : []
@@ -830,7 +834,7 @@ export class Git {
         .child(iconButton(t, 'g-refresh', 'refresh', tr('Refresh'), (_e, cx) => this.reload(cx))))
       .child(h_flex().h(40).flex_none().px(8).gap(2).items_center().border_b(1).border_color(t.border)
         .child(tab('changes', tr('Changes'), i.files.length))
-        .child(tab('history', tr('History'), this.commits.length >= LOG_LIMIT ? `${LOG_LIMIT}+` : this.commits.length))
+        .child(tab('history', tr('History'), this.commits.length >= logLimit() ? `${logLimit()}+` : this.commits.length))
         .child(tab('compare', tr('Compare'), this.cmp?.files?.length || undefined))
         .child(div().flex_1())
         .child(this.ghost(t, 'g-tree', 'tree', tr('Tree'), this.tree, (cx) => { this.tree = !this.tree; if (this.tree) { this.folded.clear(); this.foldRev = (this.foldRev ?? 0) + 1 } save('git.tree', this.tree); cx.notify() }))

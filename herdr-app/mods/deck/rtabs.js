@@ -3,7 +3,7 @@ import { div } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { agents, exec, watchFolder, window, checking } from 'herdr'
 import { palette, MONO, iconButton, windowButtons, tr, load, save } from './ui.js'
-import { PANELS, activePanel, showPanel, toggle, here } from './nav.js'
+import { PANELS, enabledPanels, activePanel, showPanel, toggle, here } from './nav.js'
 import { parseStatusZ } from './lib/gitparse.js'
 
 const ORDER_KEY = 'deck.rtabs.order'
@@ -27,8 +27,9 @@ export class PanelTabs {
 
   /** The pages in the saved order; a page the order doesn't know yet (a new one) goes last. */
   ordered() {
-    const known = (Array.isArray(this.order) ? this.order : []).map((id) => PANELS.find((p) => p.id === id)).filter(Boolean)
-    return [...known, ...PANELS.filter((p) => !known.includes(p))]
+    const all = enabledPanels()
+    const known = (Array.isArray(this.order) ? this.order : []).map((id) => all.find((p) => p.id === id)).filter(Boolean)
+    return [...known, ...all.filter((p) => !known.includes(p))]
   }
 
   /** The tab `id` takes the place of the tab `target` (it lands after it when moved right, before it when moved left). */
@@ -109,6 +110,11 @@ export class PanelTabs {
     this.sync(cx)
     const t = palette()
     const on = activePanel()
+    // The page on show was switched off in Settings: move to the first one that is left.
+    const left = this.ordered()
+    if (on && !left.some((p) => p.id === on)) {
+      if (!this.leaving) { this.leaving = true; cx.spawn(async () => { showPanel(left[0].id); this.leaving = false }) }
+    }
     const blocked = agents().filter((a) => a.status === 'blocked').length
     return h_flex().id('deck-rtabs').size_full().items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .children(this.ordered().map((p) => h_flex().id(`rtab-${p.id}`).relative().h_full().px(14).gap(8).flex_none().items_center()

@@ -1,6 +1,92 @@
 {
   "id": "rc8279f13034061a090576b753bccd70b",
   "type": "row",
+  "options": {
+    "panel_files": {
+      "kind": "switch",
+      "label": "Files tab",
+      "description": "Browse and preview the project files.",
+      "default": true
+    },
+    "panel_git": {
+      "kind": "switch",
+      "label": "Git tab",
+      "description": "Changes, history and compare.",
+      "default": true
+    },
+    "panel_agent": {
+      "kind": "switch",
+      "label": "Agent tab",
+      "description": "The agents and their board.",
+      "default": true
+    },
+    "panel_system": {
+      "kind": "switch",
+      "label": "System tab",
+      "description": "Machine usage and processes.",
+      "default": true
+    },
+    "panel_db": {
+      "kind": "switch",
+      "label": "DB tab",
+      "description": "Browse, query and edit the Docker databases.",
+      "default": true
+    },
+    "db_page_size": {
+      "kind": "choice",
+      "label": "Rows per page",
+      "description": "How many rows the DB tab loads at once.",
+      "default": "50",
+      "choices": [
+        {
+          "value": "25",
+          "label": "25"
+        },
+        {
+          "value": "50",
+          "label": "50"
+        },
+        {
+          "value": "100",
+          "label": "100"
+        },
+        {
+          "value": "200",
+          "label": "200"
+        }
+      ]
+    },
+    "db_row_click": {
+      "kind": "switch",
+      "label": "Click a row to edit it",
+      "description": "A click on a row turns its cells into fields. Off: rows are only edited with the pencil.",
+      "default": true
+    },
+    "git_log_limit": {
+      "kind": "choice",
+      "label": "Commits in History",
+      "description": "How many commits the Git tab loads.",
+      "default": "500",
+      "choices": [
+        {
+          "value": "100",
+          "label": "100"
+        },
+        {
+          "value": "200",
+          "label": "200"
+        },
+        {
+          "value": "500",
+          "label": "500"
+        },
+        {
+          "value": "1000",
+          "label": "1000"
+        }
+      ]
+    }
+  },
   "children": [
     {
       "id": "root",
