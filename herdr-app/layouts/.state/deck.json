@@ -6,11 +6,11 @@
       }
     },
     "deck-panel": {
-      "active": "deck-files"
+      "active": "deck-db"
     },
     "deck-right": {
       "size": {
-        "px": 744.0
+        "px": 935.0
       }
     }
   },

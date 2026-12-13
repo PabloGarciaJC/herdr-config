@@ -2,9 +2,9 @@
 // browses a table (data with sort / filter / pages, and its structure), runs read-only SQL with
 // history and suggestions, and exports a database to ~/db-dumps. Everything goes through
 // `docker exec`, with the root password read inside the container, so no credential is stored here.
-import { div } from 'gpui-kit'
+import { div, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
-import { exec, checking, layout, layoutOptions, run, settings, window as win } from 'herdr'
+import { exec, checking, layout, layoutOptions, run, settings, shared, openOverlay, window as win } from 'herdr'
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
 import { activePanel, findNode } from './nav.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
@@ -147,6 +147,12 @@ const kb = (n) => {
   return v >= 1024 ? `${(v / 1024).toFixed(1)} MB` : `${v} KB`
 }
 
+// The container picked in the worktree menu (the popup hands it over through this shared key).
+const DB_SEL = 'deck.db.container'
+// docker ps -a: name | compose project | folder it was started from | state. The folder tells which worktree owns the database.
+const PS_FORMAT = '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}|{{.State}}'
+/** «arquitectura-estandares» for …/.worktree/arquitectura-estandares, the folder's name otherwise. */
+const worktreeName = (dir) => String(dir || '').split('/').filter(Boolean).pop() || ''
 const shortName = (c) => String(c).replace(/-?(mysql|mariadb)-?\d*$/i, '') || String(c)
 
 function button(t, id, text, onClick, { on = false, disabled = false, danger = false } = {}) {
@@ -189,7 +195,7 @@ function inputCell(t, field, { w = null, h = 26 } = {}) {
 }
 
 /** A table of values: header row (clickable when `onSort`), rows, scrolls both ways. */
-function grid(t, id, cols, rows, { onSort, sort, maxH = 380, wrap = false, actions = null, onRow = null, edit = null } = {}) {
+function grid(t, id, cols, rows, { onSort, sort, maxH = 380, fixedH = null, wrap = false, actions = null, onRow = null, edit = null } = {}) {
   const widths = cols.map((c, i) => Math.min(260, Math.max(60, 22 + 7 * Math.max(c.length, ...rows.slice(0, 40).map((row) => String(row[i] ?? '').length)))))
   const cell = (text, i, color) => (wrap
     ? div().w(widths[i]).flex_none().px(6).py(3).whitespace_normal().font_family(MONO).text_size(11).text_color(color).child(String(text))
@@ -215,7 +221,7 @@ function grid(t, id, cols, rows, { onSort, sort, maxH = 380, wrap = false, actio
     .child(v_flex().id(`${id}-x`).overflow_x_scroll()
       .child(v_flex().min_w(total + 2).rounded(6).border_1().border_color(t.border)
         .child(header)
-        .child(v_flex().id(id).max_h(maxH).overflow_y_scroll().children(body))))
+        .child((fixedH ? v_flex().id(id).h(fixedH) : v_flex().id(id).max_h(maxH)).overflow_y_scroll().children(body))))
     .child(Scrollbar.horizontal(`${id}-x`).absolute().inset_0().mode('always'))
     .child(div().absolute().top(26).right(0).bottom(10).w(10)
       .child(Scrollbar.vertical(id).viewport_from_layout().absolute().inset_0().mode('always')))
@@ -224,6 +230,12 @@ function grid(t, id, cols, rows, { onSort, sort, maxH = 380, wrap = false, actio
 export class Db {
   constructor(cx) {
     this.containers = null // running MySQL/MariaDB container names; null until asked
+    this.all = [] // every MySQL/MariaDB container, running or not: { name, project, dir, running }
+    this.seenSel = 0
+    this.heights = load('db.heights', {}) // fixed height per table once dragged from its corner grip; missing = automatic (up to its max)
+    const oldH = load('db.tableH', null) // the first version kept only the rows table's height
+    if (oldH && this.heights.data === undefined) this.heights = { ...this.heights, data: oldH }
+    this.dragH = null
     this.container = null
     this.dbs = null
     this.db = null
@@ -239,7 +251,7 @@ export class Db {
     this.history = load(HISTORY_KEY, [])
     this.showHistory = false
     this.wrap = load(WRAP_KEY, false)
-    this.editMode = false // writes are off until the person turns them on
+    this.editMode = false // writes are off; the header pencil that turned them on was removed (user), so the DB tab is read-only
     this.prompt = null // a question above a card: { scope, title, message, field?, check?, run, danger, error, busy }
     this.form = null // the row being created
     this.inline = null // the row being edited in place: { ri, row, dcols, meta, fields }
@@ -282,8 +294,10 @@ export class Db {
     this.busy = 'refresh'
     cx.spawn(async (cx) => {
       try {
-        const ps = await exec('docker', ['ps', '--format', '{{.Names}}'], { timeout: 8_000 })
-        this.containers = ps.stdout.split('\n').map((s) => s.trim()).filter((n) => /mysql|mariadb/i.test(n))
+        const ps = await exec('docker', ['ps', '-a', '--format', PS_FORMAT], { timeout: 8_000 })
+        this.all = ps.stdout.split('\n').map((l) => l.trim().split('|')).filter((f) => f[0] && /mysql|mariadb/i.test(f[0]))
+          .map(([name, project, dir, state]) => ({ name, project, dir, running: state === 'running' }))
+        this.containers = this.all.filter((c) => c.running).map((c) => c.name)
         if (!this.containers.includes(this.container)) this.container = this.containers[0] ?? null
         if (this.container) {
           const t = await this.query('information_schema', DB_LIST_SQL)
@@ -344,10 +358,42 @@ export class Db {
     this.schema = { tables: Object.keys(cols), cols }
   }
 
-  pickContainer(cx) {
-    const list = this.containers ?? []
-    if (list.length < 2) return
-    this.container = list[(list.indexOf(this.container) + 1) % list.length]
+  /** A table with its height grip underneath (right end): Structure columns/indexes and the SQL result. */
+  gridBox(t, id, cols, rows, opts = {}) {
+    const est = Math.min(opts.maxH ?? 380, rows.length * 22 + 2)
+    return v_flex().gap(4)
+      .child(grid(t, id, cols, rows, { ...opts, fixedH: this.heights[id] }))
+      .child(h_flex().child(div().flex_1()).child(this.resizeGrip(t, id, est)))
+  }
+
+  /** Two little diagonal strokes in the table's bottom-right corner, like a text area's: drag up/down to change the table height. */
+  resizeGrip(t, id, shownH) {
+    const stroke = (x1, y1, x2, y2) => window.paint_path(PathBuilder.stroke(1.4).move_to(x1, y1).line_to(x2, y2).build(), this.dragH?.id === id ? t.accent : t.muted).absolute().top(0).left(0).size_full()
+    return div().id(`db-grip-${id}`).relative().size(22).flex_none().rounded(5).border_1().border_color(this.dragH?.id === id ? t.accent : t.line2).cursor_row_resize()
+      .hover((st) => st.border_color(t.accent)).tooltip(tr('Drag to change the table height'))
+      .on_mouse_down('left', (e, cx) => { cx.stop_propagation(); this.dragH = { id, y: e.position.y, h: this.heights[id] ?? shownH } })
+      .child(stroke(16, 6, 6, 16)).child(stroke(16, 11, 11, 16))
+  }
+
+  /** The databases by worktree: a menu with every container and the worktree it was started from. */
+  pickContainer() {
+    const items = [{ header: tr('Databases by worktree') }]
+    for (const c of [...this.all].sort((a, b) => Number(b.running) - Number(a.running) || worktreeName(a.dir).localeCompare(worktreeName(b.dir)))) {
+      const where = worktreeName(c.dir) || c.name
+      items.push({
+        label: `${where}  ·  ${c.project || shortName(c.name)}${c.running ? '' : `  (${tr('stopped')})`}`,
+        check: c.name === this.container,
+        ...(c.running ? { do: { shared: DB_SEL, value: { container: c.name } } } : {}),
+      })
+    }
+    if (this.all.some((c) => !c.running)) items.push({ sep: true }, { header: tr('Stopped ones can’t be read: start them first') })
+    openOverlay({ mod: 'deck', kind: 'popup', width: 380, height: items.reduce((n, i) => n + (i.sep ? 9 : i.header ? 24 : 28), 12), props: { menu: 'items', items } })
+  }
+
+  /** The menu's choice arrived (shared key): switch to that container. */
+  useContainer(cx, name) {
+    if (!name || name === this.container || !this.containers?.includes(name)) return
+    this.container = name
     this.dbs = null
     this.closeDb()
     this.refresh(cx)
@@ -1121,10 +1167,10 @@ export class Db {
       body = !s ? note(t, tr('Reading the structure…'))
         : s.error ? this.errorLine(t, s.error)
           : v_flex().gap(10)
-            .child(grid(t, 'db-struct-cols', s.columns.cols, this.colEdit && !this.colEdit.orig ? [...s.columns.rows, s.columns.cols.map(() => '')] : s.columns.rows,
+            .child(this.gridBox(t, 'db-struct-cols', s.columns.cols, this.colEdit && !this.colEdit.orig ? [...s.columns.rows, s.columns.cols.map(() => '')] : s.columns.rows,
               { maxH: 320, wrap: this.wrap, actions: this.colActions(t), onRow: (cx, ri) => this.startColEdit(cx, ri), edit: this.colEditView(t) }))
             .child(label(t, tr('Indexes')))
-            .child(grid(t, 'db-struct-idx', s.indexes.cols, s.indexes.rows, { maxH: 200, wrap: this.wrap }))
+            .child(this.gridBox(t, 'db-struct-idx', s.indexes.cols, s.indexes.rows, { maxH: 200, wrap: this.wrap }))
     } else {
       const d = this.tdata
       const total = d?.total ?? 0
@@ -1136,11 +1182,13 @@ export class Db {
         .child(!d ? note(t, tr('Reading the rows…'))
           : d.error ? this.errorLine(t, d.error)
             : v_flex().gap(8)
-              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, wrap: this.wrap, actions: this.rowActions(t), onRow: layoutOptions().db_row_click === false ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
+              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, fixedH: this.heights.data, wrap: this.wrap, actions: this.rowActions(t), onRow: layoutOptions().db_row_click === false ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
               .child(h_flex().gap(6).items_center()
                 .child(button(t, 'db-prev', '‹', (cx) => this.goPage(cx, -1), { disabled: this.page === 0 }))
                 .child(button(t, 'db-next', '›', (cx) => this.goPage(cx, 1), { disabled: this.page >= pages - 1 }))
-                .child(mono(t, total ? `${from}–${to} ${tr('of')} ${total} · ${tr('page')} ${this.page + 1}/${pages}` : tr('No rows.'), 10.5))))
+                .child(mono(t, total ? `${from}–${to} ${tr('of')} ${total} · ${tr('page')} ${this.page + 1}/${pages}` : tr('No rows.'), 10.5))
+                .child(div().flex_1())
+                .when(Boolean(d.cols.length), (el) => el.child(this.resizeGrip(t, 'data', Math.min(420, d.rows.length * 22 + 2))))))
     }
     return card(t, '03', `${this.db}.${this.table}`, right, body)
   }
@@ -1215,7 +1263,7 @@ export class Db {
     const rows = q ? r.rows.filter((row) => matches(row.join(' '), q)) : r.rows
     return v_flex().gap(6)
       .child(mono(t, `${rows.length}${q ? `/${r.rows.length}` : ''}${r.truncated ? '+' : ''} ${tr('rows')} · ${r.sql.replace(/\s+/g, ' ')}`, 10.5))
-      .child(grid(t, 'db-result', r.cols, rows, { maxH: 420, wrap: this.wrap }))
+      .child(this.gridBox(t, 'db-result', r.cols, rows, { maxH: 420, wrap: this.wrap }))
       .when(r.truncated, (el) => el.child(note(t, tr('Showing the first {n} rows.', { n: SHOWN_ROWS }))))
   }
 
@@ -1251,6 +1299,8 @@ export class Db {
     this.rowFilter.sync(cx)
     const t = palette()
     if (this.containers === null && !checking() && !this.busy) this.refresh(cx)
+    const sel = shared(DB_SEL)
+    if (sel && sel.at !== this.seenSel) { this.seenSel = sel.at; this.useContainer(cx, sel.container) }
     const body = []
     let header = null
 
@@ -1259,12 +1309,13 @@ export class Db {
     } else if (!this.dbs) {
       body.push(note(t, this.msg ?? tr('Reading the databases…')))
     } else {
-      const many = (this.containers?.length ?? 0) > 1
+      const many = this.all.length > 1
+      const info = this.all.find((c) => c.name === this.container)
+      const where = worktreeName(info?.dir)
       header = v_flex().flex_none().gap(8).px(12).pt(12).child(h_flex().gap(8).items_center()
-        .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Container')))
-        .child(button(t, 'db-container', `${shortName(this.container)}${many ? '  ⇄' : ''}`, (cx) => this.pickContainer(cx), { on: true, disabled: !many }))
+        .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Worktree')))
+        .child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many }))
         .child(div().flex_1())
-        .child(iconButton(t, 'db-edit', 'edit', this.editMode ? tr('Editing is on (click to lock)') : tr('Turn editing on'), (_e, cx) => this.toggleEdit(cx), { highlight: this.editMode, size: 24, glyph: 14 }))
         .child(iconButton(t, 'db-zoom', this.zoomed ? 'min' : 'max', this.zoomed ? tr('Unzoom') : tr('Zoom'), (_e, cx) => this.toggleZoom(cx), { on: this.zoomed, size: 24, glyph: 14 }))
         .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
       if (this.editMode) header = header.child(div().px(10).py(6).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(tr('Editing is on: changes are written to the database.')))
@@ -1291,7 +1342,8 @@ export class Db {
               .child(iconButton(t, `db-dr-${d.name}`, 'edit', tr('Rename database'), (_e, cx) => this.startRenameDb(cx, d.name), { size: 22, glyph: 13 }))
               .child(iconButton(t, `db-drop-${d.name}`, 'trash', tr('Drop database'), (_e, cx) => this.dropDatabase(cx, d.name), { size: 22, glyph: 13 })))))
           .when(!this.dbs.length, (el) => el.child(note(t, tr('No databases.'))))
-          .when(this.dbs.length > 0 && !dbs.length, (el) => el.child(note(t, tr('No database matches.')))), { maxH: wide ? 300 : 280, fixed: wide })))
+          .when(this.dbs.length > 0 && !dbs.length, (el) => el.child(note(t, tr('No database matches.')))), { maxH: this.heights['db-dbs'] ?? (wide ? 300 : 280), fixed: wide || this.heights['db-dbs'] !== undefined }))
+        .child(h_flex().child(div().flex_1()).child(this.resizeGrip(t, 'db-dbs', wide ? 300 : 280))))
 
       if (!this.db) body.push(dbsCard)
       if (this.db) {
@@ -1317,8 +1369,9 @@ export class Db {
                   .child(iconButton(t, `db-tr-${tb.name}`, 'edit', tr('Rename table'), (_e, cx) => this.startRenameTable(cx, tb.name), { size: 22, glyph: 13 }))
                   .child(iconButton(t, `db-td-${tb.name}`, 'trash', tr('Drop table'), (_e, cx) => this.dropTable(cx, tb.name), { size: 22, glyph: 13 })))))
               .when(!this.tables, (el) => el.child(note(t, tr('Reading the tables…'))))
-              .when(Boolean(this.tables) && !shown.length, (el) => el.child(note(t, tr('No table matches.')))), { maxH: wide ? 300 : 260, fixed: wide })))
-        if (wide) body.push(h_flex().gap(12).child(div().flex_1().min_w(0).child(dbsCard)).child(div().flex_1().min_w(0).child(tablesCard)))
+              .when(Boolean(this.tables) && !shown.length, (el) => el.child(note(t, tr('No table matches.')))), { maxH: this.heights['db-tables'] ?? (wide ? 300 : 260), fixed: wide || this.heights['db-tables'] !== undefined }))
+            .child(h_flex().child(div().flex_1()).child(this.resizeGrip(t, 'db-tables', wide ? 300 : 260))))
+        if (wide) body.push(h_flex().gap(12).items_start().child(div().flex_1().min_w(0).child(dbsCard)).child(div().flex_1().min_w(0).child(tablesCard)))
         else body.push(dbsCard, tablesCard)
         if (this.prompt?.scope === 'rows') body.push(this.promptCard(t))
         if (this.table || this.custom) body.push(this.tableCard(t))
@@ -1330,6 +1383,13 @@ export class Db {
       if (this.msg) body.push(note(t, this.msg))
     }
     return v_flex().id('deck-db').size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
+      .on_window_mouse_move((e, cx) => {
+        if (!this.dragH) return
+        if (e.pressed_button !== 'left') { this.dragH = null; return }
+        this.heights = { ...this.heights, [this.dragH.id]: Math.max(60, Math.min(2400, this.dragH.h + (e.position.y - this.dragH.y) / (settings().zoom ?? 1))) }
+        cx.notify()
+      })
+      .on_window_mouse_up('left', () => { if (this.dragH) { this.dragH = null; save('db.heights', this.heights) } })
       .on_size_change((size, cx) => {
         const w = size.width / (settings().zoom ?? 1)
         if (Math.abs(w - (this.width ?? 0)) > 2) { this.width = w; cx.notify() }
