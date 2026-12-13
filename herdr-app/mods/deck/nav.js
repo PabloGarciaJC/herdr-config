@@ -6,7 +6,6 @@ export const PANELS = [
   { id: 'files', node: 'deck-files' },
   { id: 'git', node: 'deck-git' },
   { id: 'agent', node: 'deck-agent' },
-  { id: 'system', node: 'deck-system' },
   { id: 'db', node: 'deck-db' },
 ]
 

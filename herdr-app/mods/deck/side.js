@@ -32,7 +32,7 @@ const MARK_CELLS = [[4, 4, 1300], [14, 4, 1700], [4, 14, 2100], [14, 14, 2600]]
 function herdrMark(t) {
   const cell = ([left, top, period]) => div().absolute().top(top).left(left).size(8).rounded(2)
     .border_1().border_color(t.markCellBorder).bg(t.markCellBg)
-    .child(div().absolute().inset_0().rounded(2).bg(t.accent + 'd9').loop('opacity', { from: 0.2, to: 1, period }))
+    .child(div().absolute().inset_0().rounded(2).bg(t.accent + 'd9').opacity(0.7)) // static: an endless animation repaints the whole window every frame (software rendering)
   return div().id('head-mark').size(28).flex_none().rounded(8).border_1().border_color(t.accent + (t.light ? '59' : '4d'))
     .bg(t.markBg).overflow_hidden().tooltip('Herdr')
     .child(div().relative().size_full()

@@ -1,4 +1,4 @@
-// The panel's page tabs: Files, Git, Agent, System, DB.
+// The panel's page tabs: Files, Git, Agent, DB.
 import { div } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { agents, exec, watchFolder, window, checking } from 'herdr'
@@ -131,7 +131,7 @@ export class PanelTabs {
           cx.notify()
         })
         .on_click(() => showPanel(p.id))
-        .child({ files: tr('Files'), git: tr('Git'), agent: tr('Agent'), system: tr('System'), db: tr('DB') }[p.id].toUpperCase())
+        .child({ files: tr('Files'), git: tr('Git'), agent: tr('Agent'), db: tr('DB') }[p.id].toUpperCase())
         .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().size(6).rounded_full().bg(t.blocked)))
         .when(on === p.id, (el) => el.child(div().absolute().bottom(0).left(0).right(0).h(2).bg(t.accent)))))
       .child(div().flex_1())

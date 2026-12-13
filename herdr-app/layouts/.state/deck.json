@@ -6,11 +6,11 @@
       }
     },
     "deck-panel": {
-      "active": "deck-system"
+      "active": "deck-files"
     },
     "deck-right": {
       "size": {
-        "px": 884.0
+        "px": 744.0
       }
     }
   },
@@ -33,12 +33,6 @@
         "kind": "switch",
         "label": "Agent tab",
         "description": "The agents and their board.",
-        "default": true
-      },
-      "panel_system": {
-        "kind": "switch",
-        "label": "System tab",
-        "description": "Machine usage and processes.",
         "default": true
       },
       "panel_db": {
@@ -319,16 +313,6 @@
                           "mod": "deck",
                           "props": {
                             "part": "agent"
-                          }
-                        }
-                      },
-                      {
-                        "id": "deck-system",
-                        "type": "block",
-                        "content": {
-                          "mod": "deck",
-                          "props": {
-                            "part": "system"
                           }
                         }
                       },

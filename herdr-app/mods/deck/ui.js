@@ -67,7 +67,7 @@ export function seg(t, id, items, value, onPick, { h = 24, size = 10.5, px = 8 }
 /** Status: a filled dot, a pulsing lime one while working, a ring when idle. */
 export function dot(t, status, size = 8) {
   const d = div().size(size).flex_none().rounded_full()
-  if (status === 'working') return d.bg(t.working).loop('opacity', { from: 0.35, to: 1, period: 1400 })
+  if (status === 'working') return d.bg(t.working) // static: an endless pulse repaints the window every frame (software rendering)
   if (status === 'blocked') return d.bg(t.blocked)
   if (status === 'done') return d.bg(t.done)
   return d.border(1.5).border_color(t.idle ?? t.dim)

@@ -9,7 +9,6 @@ import { PaneHead } from './pane.js'
 import { PanelTabs } from './rtabs.js'
 import { Files } from './files.js'
 import { Agent } from './agent.js'
-import { System } from './system.js'
 import { Db } from './db.js'
 import { Menu } from './menu.js'
 import { Head, Spaces, Foot } from './side.js'
@@ -22,7 +21,7 @@ import { ConfirmDialog } from './confirm.js'
 
 // `browser` keeps tabs opened before the browser became the deck-browser mod; new ones open there.
 const PARTS = {
-  head: Head, spaces: Spaces, foot: Foot, agents: Agents, tabs: Tabs, pane: PaneHead, rtabs: PanelTabs, files: Files, agent: Agent, system: System, db: Db,
+  head: Head, spaces: Spaces, foot: Foot, agents: Agents, tabs: Tabs, pane: PaneHead, rtabs: PanelTabs, files: Files, agent: Agent, db: Db,
   file: FileTab, settings: DeckSettings, board: Board, newmenu: NewMenu, browser: BrowserTab, confirm: ConfirmDialog,
 }
 

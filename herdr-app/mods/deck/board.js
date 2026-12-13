@@ -128,7 +128,7 @@ export class Board {
           .child(h_flex().h(22).px(8).gap(6).flex_none().items_center().rounded_full().border_1()
             .border_color(t.accent + '42').bg(t.accent + '14')
             .font_family(MONO).text_size(10).font_medium().text_color(t.accent)
-            .child(div().size(6).rounded_full().bg(t.accent).loop('opacity', { from: 0.35, to: 1, period: 1400 }))
+            .child(div().size(6).rounded_full().bg(t.accent))
             .child(tr('Live').toUpperCase())))
         .when(top.length > 0, (el) => el.child(h_flex().w_full().h(2).gap(2).bg(t.border)
           .children(columns.filter((c) => c.cards.length > 0).map((c) =>
