@@ -49,6 +49,14 @@ if [ "$shortcut" = 1 ] && command -v powershell.exe >/dev/null; then
     \$s.Arguments = '-d $distro --cd ~ -- bash -lc \"exec $HOME/.local/bin/herdr-app\"';
     \$s.IconLocation = '$local_app\\herdr-shortcut\\herdr.ico';
     \$s.Save()" >/dev/null
+  # Keep WSL (and herdr-core with its agents) running after the herdr window closes.
+  wslcfg="$(wslpath "$(powershell.exe -NoProfile -c '$env:USERPROFILE' | tr -d '\r')")/.wslconfig"
+  if [ ! -f "$wslcfg" ]; then
+    cp windows/wslconfig "$wslcfg"
+    echo "    .wslconfig created: run 'wsl --shutdown' once from Windows to apply it"
+  elif ! grep -q 'instanceIdleTimeout' "$wslcfg"; then
+    echo "    WARNING: $wslcfg exists; add the lines of windows/wslconfig by hand"
+  fi
 else
   echo "5/6 Windows shortcut skipped"
 fi
