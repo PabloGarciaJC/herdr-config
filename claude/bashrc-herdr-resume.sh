@@ -7,6 +7,9 @@ if [ -n "$HC_TERMINAL_ID" ] && [ -z "$HERDR_CLAUDE_RESUMED" ] && command -v hc >
     if [ -n "$_herdr_sid" ]; then
         export HERDR_CLAUDE_RESUMED=1
         [ -d "$_herdr_cwd" ] && cd "$_herdr_cwd"
+        # Job control on, so Claude gets its own foreground process group: herdr then sees it as
+        # the terminal's program (an agent), not bash still reading this file.
+        set -m
         claude --resume "$_herdr_sid"
     fi
     unset _herdr_labels _herdr_sid _herdr_cwd
