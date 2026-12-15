@@ -3,7 +3,7 @@
 // REMOTE_KEY. Files and Git browse that folder through the herdr machine of the same name (`enabled` once it
 // exists), DB queries its MySQL. It stays while that terminal's ssh runs, even when focus goes elsewhere, and
 // ends on Disconnect or when the ssh ends.
-import { hc, exec, focused, home, machines, spaces, run, shared, setShared, readTextFile, writeTextFile } from 'herdr'
+import { hc, exec, focused, home, machines, spaces, panes, run, shared, setShared, readTextFile, writeTextFile } from 'herdr'
 import { load, save } from './ui.js'
 import { sshHost, machineName, SESSIONS_SH, pickSession } from './lib/sshhost.js'
 
@@ -154,4 +154,16 @@ export async function enableRemote() {
 export function remoteHere() {
   const r = remote()
   return r?.enabled && r.cwd ? { space: `remote:${r.machine}`, on: r.machine, cwd: r.cwd } : null
+}
+
+/** A Claude chat beside the server's ssh terminal (same tab, to the right). It runs on this computer in a
+ *  folder of its own per server, so it loads no project's rules; the authorization hook gives it the server. */
+export async function chatRemote() {
+  const r = remote()
+  if (!r) return
+  if (remoteAuth()?.host !== r.host) await authorizeRemote()
+  const dir = `${home()}/.local/share/herdr-deck/servers/${r.machine}`
+  await exec('mkdir', ['-p', dir])
+  const pane = panes().find((p) => p.terminal === r.terminal)?.pane
+  run('pane.split', { direction: 'right', ...(pane ? { pane } : {}), argv: ['bash', '-lc', `cd '${dir}' && exec claude`] })
 }

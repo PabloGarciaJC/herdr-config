@@ -10,7 +10,7 @@ import {
   antigravityLogin, antigravityHeartbeat, antigravitySetupState, enableAntigravityStatusLine, accounts, pump, rev,
 } from './data.js'
 import { pickAgent } from './nav.js'
-import { remote, remoteAuth, authorizeRemote, revokeRemote, disconnectRemote } from './remote.js'
+import { remote, remoteAuth, authorizeRemote, revokeRemote, disconnectRemote, chatRemote } from './remote.js'
 import { spaceMark } from './tabs.js'
 import { ContinueCard, handoffOf } from './continue.js'
 import { ConversationsCard } from './conversations.js'
@@ -83,9 +83,10 @@ export class Agent {
         ? tr('Claude sessions on this computer may run commands on {host} over ssh with your key. They ask before any change there. Revoked when this ssh ends.', { host: rm.host })
         : tr('Let the Claude sessions on this computer work on {host} over ssh, with your key. They will ask before any change there.', { host: rm.host })))
       .child(h_flex().gap(8)
+        .child(btn('a-ssh-chat', tr('Chat with Claude'), act(chatRemote), t.accent))
         .child(on
           ? btn('a-ssh-revoke', tr('Revoke'), act(revokeRemote), t.blocked)
-          : btn('a-ssh-auth', tr('Authorize Claude on {host}', { host: rm.host }), act(authorizeRemote), t.accent))
+          : btn('a-ssh-auth', tr('Authorize Claude on {host}', { host: rm.host }), act(authorizeRemote), t.muted))
         .child(btn('a-ssh-disconnect', tr('Disconnect'), (cx) => { disconnectRemote(); cx.notify() }, t.muted)))
   }
 
@@ -355,7 +356,7 @@ export class Agent {
     const now = Date.now()
     const a = shownAgent()
     const rm = remote()
-    const body = a ? this.page(t, a, now, cx) : rm ? [this.serverCard(t, rm)] : [emptyBox(t, tr('No agent in this tab'), tr('Switch to an agent’s tab to see its context, limits and cost'))]
+    const body = a ? (rm ? [this.serverCard(t, rm), ...this.page(t, a, now, cx)] : this.page(t, a, now, cx)) : rm ? [this.serverCard(t, rm)] : [emptyBox(t, tr('No agent in this tab'), tr('Switch to an agent’s tab to see its context, limits and cost'))]
     return v_flex().id('deck-agent').size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .child(v_flex().id('ag-scroll').flex_1().min_h(0).p(12).gap(12).overflow_y_scrollbar().children(body))
   }
