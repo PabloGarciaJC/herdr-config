@@ -275,6 +275,8 @@ export class Db {
     this.history = load(HISTORY_KEY, [])
     this.showHistory = false
     this.wrap = load(WRAP_KEY, false)
+    this.serverEdit = false // row edits allowed on the connected server: off on every connection, the person turns it on
+    this.writeAsk = null // { sql, host, resolve, reject }: a server write waiting for the person to confirm it
     this.editMode = false // writes are off; the header pencil that turned them on was removed (user), so the DB tab is read-only
     this.prompt = null // a question above a card: { scope, title, message, field?, check?, run, danger, error, busy }
     this.form = null // the row being created
@@ -337,6 +339,8 @@ export class Db {
     host = host || null
     if (host === this.server) return
     this.server = host
+    this.serverEdit = false
+    if (this.writeAsk) { this.writeAsk.reject(new Error(tr('Cancelled.'))); this.writeAsk = null }
     this.loginNeeded = false
     this.loginOpen = false
     this.loginError = null
@@ -390,7 +394,13 @@ export class Db {
   serverChip(t) {
     return h_flex().flex_none().gap(8).items_center()
       .child(div().font_family(MONO).text_size(11).text_color(t.warn).child(tr('Server')))
-      .child(div().px(8).py(2).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(`ssh ${this.server}  ·  ${tr('read-only')}`))
+      .child(div().px(8).py(2).rounded(6).border_1().border_color(this.serverEdit ? t.blocked : t.warn).font_family(MONO).text_size(11)
+        .text_color(this.serverEdit ? t.blocked : t.warn).child(`ssh ${this.server}  ·  ${this.serverEdit ? tr('EDITING PRODUCTION') : tr('read-only')}`))
+      .child(button(t, 'db-server-edit', this.serverEdit ? tr('Stop editing') : tr('Allow editing'), (cx) => {
+        this.serverEdit = !this.serverEdit
+        if (!this.serverEdit) { this.inline = null; this.form = null; if (this.writeAsk) { this.writeAsk.reject(new Error(tr('Cancelled.'))); this.writeAsk = null } }
+        cx.notify()
+      }, { danger: !this.serverEdit, on: this.serverEdit }))
       .when(!this.loginNeeded, (el) => el.child(button(t, 'db-server-login', tr('Login'), (cx) => { this.loginOpen = !this.loginOpen; this.loginError = null; cx.notify() }, { on: this.loginOpen })))
   }
 
@@ -748,12 +758,50 @@ export class Db {
   }
 
   /** A write on `db`: resolves with the rows it changed, rejects with MySQL's error. */
-  async write(db, sql) {
-    if (this.server) throw new Error(tr('A server is read-only here.'))
+  async write(db, sql, cx = null) {
+    if (this.server) return this.serverWrite(db, sql, cx)
     const r = await exec('docker', ['exec', '-i', this.container, 'sh', '-c', WRITE_SH, db, `${String(sql).replace(/;+\s*$/, '')}; SELECT ROW_COUNT() AS affected`], { timeout: 60_000, on: this.machine })
     const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
     if (t.error) throw new Error(t.error)
     return Number(t.rows[0]?.[0] ?? 0)
+  }
+
+  /** A write on the server: only with editing on, and only after the person confirms the exact SQL. */
+  async serverWrite(db, sql, cx) {
+    if (!this.serverEdit || !cx) throw new Error(tr('A server is read-only here.'))
+    const host = this.server
+    const stmt = String(sql).replace(/;+\s*$/, '')
+    await new Promise((resolve, reject) => {
+      if (this.writeAsk) this.writeAsk.reject(new Error(tr('Cancelled.')))
+      this.writeAsk = { sql: stmt, host, db, resolve, reject }
+      cx.notify()
+    })
+    if (this.server !== host || !this.serverEdit) throw new Error(tr('Cancelled.'))
+    const r = await exec('ssh', [...sshOpts(), host, serverMysql(db, `${stmt}; SELECT ROW_COUNT() AS affected`, 50)], { timeout: 60_000 })
+    if (r.code === 255) throw new Error(tr('ssh {host}: {error}', { host, error: (r.stderr ?? '').trim() || tr('cannot connect') }))
+    const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
+    if (t.error) throw new Error(t.error)
+    return Number(t.rows[0]?.[0] ?? 0)
+  }
+
+  answerWrite(cx, ok) {
+    const a = this.writeAsk
+    if (!a) return
+    this.writeAsk = null
+    if (ok) a.resolve()
+    else a.reject(new Error(tr('Cancelled.')))
+    cx.notify()
+  }
+
+  /** The SQL about to run on the server, to confirm or cancel. */
+  writeAskCard(t) {
+    const a = this.writeAsk
+    return v_flex().flex_none().gap(10).p(12).rounded(10).border_1().border_color(t.blocked).bg(t.panel2)
+      .child(div().font_family(MONO).text_size(11.5).font_medium().text_color(t.blocked).child(tr('Run this on {host} · {db}? It cannot be undone.', { host: a.host, db: a.db })))
+      .child(div().p(10).rounded(6).border_1().border_color(t.border).bg(t.chrome).font_family(MONO).text_size(11.5).text_color(t.foreground).child(a.sql))
+      .child(h_flex().gap(8)
+        .child(button(t, 'db-write-ok', tr('Run on {host}', { host: a.host }), (cx) => this.answerWrite(cx, true), { danger: true }))
+        .child(button(t, 'db-write-no', tr('Cancel'), (cx) => this.answerWrite(cx, false))))
   }
 
   /** A question above a card. `check(value)` returns an error text or null; `run(value, cx)` does the work. */
@@ -1098,7 +1146,7 @@ export class Db {
     cx.notify()
     cx.spawn(async (cx) => {
       try {
-        const n = await this.write(this.db, sql)
+        const n = await this.write(this.db, sql, cx)
         this.form = null
         this.msg = f.mode === 'edit' ? tr('Updated {n} row(s).', { n }) : tr('Row created.')
         this.afterWrite(cx)
@@ -1167,7 +1215,7 @@ export class Db {
     const where = whereRow(i.dcols, i.row, i.meta.pk)
     cx.spawn(async (cx) => {
       try {
-        const n = await this.write(this.db, buildUpdate(table, changes.map((c) => ({ col: c.col, value: c.to })), where))
+        const n = await this.write(this.db, buildUpdate(table, changes.map((c) => ({ col: c.col, value: c.to })), where), cx)
         this.inline = null
         this.msg = tr('Updated {n} row(s).', { n })
         this.afterWrite(cx)
@@ -1190,7 +1238,7 @@ export class Db {
         scope: 'rows', danger: true, title: tr('Delete this row?'), label: tr('Delete'),
         message: `${row.slice(0, 5).join(' · ')}${meta.pk.length ? '' : `\n${tr('The table has no primary key: the row is matched by all its values.')}`}`,
         run: async (_v, cx2) => {
-          const n = await this.write(this.db, buildDelete(table, where))
+          const n = await this.write(this.db, buildDelete(table, where), cx2)
           this.msg = tr('Deleted {n} row(s).', { n })
           this.afterWrite(cx2)
         },
@@ -1307,7 +1355,7 @@ export class Db {
     const tab = (id, text) => button(t, `db-tab-${id}`, text, (cx) => this.setTab(cx, id), { on: !this.custom && this.tab === id })
     const right = h_flex().gap(6).items_center()
       .when(Boolean(this.table), (el) => el.child(tab('data', tr('Data'))).child(tab('structure', tr('Structure'))))
-      .when(!this.server && Boolean(this.table) && !this.custom && this.tab === 'data', (el) => el.child(button(t, 'db-row-new', `+ ${tr('Row')}`, (cx) => this.openRowForm(cx, 'insert'), { on: true })))
+      .when((!this.server || this.serverEdit) && Boolean(this.table) && !this.custom && this.tab === 'data', (el) => el.child(button(t, 'db-row-new', `+ ${tr('Row')}`, (cx) => this.openRowForm(cx, 'insert'), { on: true })))
       .when(!this.server && Boolean(this.table) && !this.custom && this.tab === 'structure', (el) => el.child(button(t, 'db-col-new', `+ ${tr('Column')}`, (cx) => this.startColAdd(cx), { on: true, disabled: !this.tstruct?.columns })))
       .child(iconButton(t, 'db-wrap', 'wrap', tr('Wrap cells'), (_e, cx) => this.toggleWrap(cx), { on: this.wrap, size: 24, glyph: 14 }))
       .child(iconButton(t, 'db-csv', 'save', tr('Save as CSV'), (_e, cx) => this.exportCsv(cx), { disabled: !this.shownSql() || Boolean(this.busy), size: 24, glyph: 14 }))
@@ -1334,7 +1382,7 @@ export class Db {
         .child(!d ? note(t, tr('Reading the rows…'))
           : d.error ? this.errorLine(t, d.error)
             : v_flex().gap(8)
-              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, fixedH: this.heights.data, wrap: this.wrap, actions: (this.editMode || this.inline) && !this.server ? this.rowActions(t) : null, onRow: layoutOptions().db_row_click === false || this.server ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
+              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, fixedH: this.heights.data, wrap: this.wrap, actions: (this.editMode || this.inline) && (!this.server || this.serverEdit) ? this.rowActions(t) : null, onRow: layoutOptions().db_row_click === false || (this.server && !this.serverEdit) ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
               .child(h_flex().gap(6).items_center()
                 .child(button(t, 'db-prev', '‹', (cx) => this.goPage(cx, -1), { disabled: this.page === 0 }))
                 .child(button(t, 'db-next', '›', (cx) => this.goPage(cx, 1), { disabled: this.page >= pages - 1 }))
@@ -1492,7 +1540,7 @@ export class Db {
       const where = worktreeName(info?.dir)
       // The left part's width from its texts (mono 11px is about 6.6px a character; each button adds 22px).
       const headTexts = [machines().some((m) => m.name !== null) ? `Machine ${this.machine ?? 'This computer'}  ⇄` : '',
-        this.server ? `Server ssh ${this.server}  ·  read-only Login` : `Worktree ${where || shortName(this.container)} · ${info?.project || shortName(this.container)}  ⇄`]
+        this.server ? `Server ssh ${this.server}  ·  EDITING PRODUCTION Allow editing Login` : `Worktree ${where || shortName(this.container)} · ${info?.project || shortName(this.container)}  ⇄`]
       const headW = headTexts.reduce((w, x) => w + [...x].length * 6.6, 0) + 90
       // The left part (machine, server or worktree, container) scrolls sideways when it doesn't fit; the buttons stay.
       header = v_flex().flex_none().gap(8).px(12).pt(12).child(h_flex().gap(8).items_center()
@@ -1513,6 +1561,7 @@ export class Db {
         .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
       if (this.editMode) header = header.child(div().px(10).py(6).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(tr('Editing is on: changes are written to the database.')))
       if (this.prompt?.scope === 'top') body.push(this.promptCard(t))
+      if (this.writeAsk) body.push(this.writeAskCard(t))
       if (this.server && this.loginOpen) body.push(this.serverLoginCard(t))
 
       const wide = (this.width ?? 0) >= WIDE_PX // side by side: both lists get the same fixed height
