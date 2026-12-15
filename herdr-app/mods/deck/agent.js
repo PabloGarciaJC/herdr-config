@@ -74,7 +74,7 @@ export class Agent {
       .border_color(color).font_family(MONO).text_size(11.5).text_color(color)
       .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => onClick(cx)).child(text)
     const act = (fn) => (cx) => { fn().catch(() => {}).finally(() => cx.notify()) }
-    return v_flex().w_full().p(16).gap(12)
+    return v_flex().flex_none().rounded(10).border_1().border_color(t.border).bg(t.panel2).overflow_hidden().p(14).gap(12)
       .child(h_flex().gap(8).items_center()
         .child(div().font_family(MONO).text_size(12).text_color(t.warn).child(`ssh ${rm.host}`))
         .child(div().font_family(MONO).text_size(11).text_color(on ? t.accent : t.dim).child(on ? tr('Claude authorized') : tr('Claude not authorized'))))
