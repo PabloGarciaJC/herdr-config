@@ -356,7 +356,7 @@ export class Agent {
     const now = Date.now()
     const a = shownAgent()
     const rm = remote()
-    const body = a ? (rm ? [this.serverCard(t, rm), ...this.page(t, a, now, cx)] : this.page(t, a, now, cx)) : rm ? [this.serverCard(t, rm)] : [emptyBox(t, tr('No agent in this tab'), tr('Switch to an agent’s tab to see its context, limits and cost'))]
+    const body = a ? (rm ? [...this.page(t, a, now, cx), this.serverCard(t, rm)] : this.page(t, a, now, cx)) : rm ? [this.serverCard(t, rm)] : [emptyBox(t, tr('No agent in this tab'), tr('Switch to an agent’s tab to see its context, limits and cost'))]
     return v_flex().id('deck-agent').size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .child(v_flex().id('ag-scroll').flex_1().min_h(0).p(12).gap(12).overflow_y_scrollbar().children(body))
   }
