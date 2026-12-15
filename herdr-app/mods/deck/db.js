@@ -4,7 +4,7 @@
 // `docker exec`, with the root password read inside the container, so no credential is stored here.
 import { div, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
-import { exec, checking, layout, layoutOptions, run, settings, shared, openOverlay, window as win } from 'herdr'
+import { exec, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
 import { activePanel, findNode } from './nav.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
@@ -149,6 +149,8 @@ const kb = (n) => {
 
 // The container picked in the worktree menu (the popup hands it over through this shared key).
 const DB_SEL = 'deck.db.container'
+// The machine picked in the machine menu: null = this computer, else a name from `hc machine add` (reached over ssh by herdr-core).
+const DB_MACH = 'deck.db.machine'
 // docker ps -a: name | compose project | folder it was started from | state. The folder tells which worktree owns the database.
 const PS_FORMAT = '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}|{{.State}}'
 /** «arquitectura-estandares» for …/.worktree/arquitectura-estandares, the folder's name otherwise. */
@@ -232,6 +234,8 @@ export class Db {
     this.containers = null // running MySQL/MariaDB container names; null until asked
     this.all = [] // every MySQL/MariaDB container, running or not: { name, project, dir, running }
     this.seenSel = 0
+    this.machine = null // where `docker` runs: null = this computer
+    this.seenMach = 0
     this.heights = load('db.heights', {}) // fixed height per table once dragged from its corner grip; missing = automatic (up to its max)
     const oldH = load('db.tableH', null) // the first version kept only the rows table's height
     if (oldH && this.heights.data === undefined) this.heights = { ...this.heights, data: oldH }
@@ -283,7 +287,7 @@ export class Db {
 
   /** A query on the chosen container, as a parsed table. Rejects with the error text. */
   async query(db, sql, cap = MAX_ROWS + 1) {
-    const r = await exec('docker', ['exec', '-i', this.container, 'sh', '-c', MYSQL_SH + cap, db, `SET SESSION TRANSACTION READ ONLY; ${sql}`], { timeout: 30_000 })
+    const r = await exec('docker', ['exec', '-i', this.container, 'sh', '-c', MYSQL_SH + cap, db, `SET SESSION TRANSACTION READ ONLY; ${sql}`], { timeout: 30_000, on: this.machine })
     const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
     if (t.error) throw new Error(t.error)
     return t
@@ -294,7 +298,7 @@ export class Db {
     this.busy = 'refresh'
     cx.spawn(async (cx) => {
       try {
-        const ps = await exec('docker', ['ps', '-a', '--format', PS_FORMAT], { timeout: 8_000 })
+        const ps = await exec('docker', ['ps', '-a', '--format', PS_FORMAT], { timeout: 8_000, on: this.machine })
         this.all = ps.stdout.split('\n').map((l) => l.trim().split('|')).filter((f) => f[0] && /mysql|mariadb/i.test(f[0]))
           .map(([name, project, dir, state]) => ({ name, project, dir, running: state === 'running' }))
         this.containers = this.all.filter((c) => c.running).map((c) => c.name)
@@ -373,6 +377,27 @@ export class Db {
       .hover((st) => st.border_color(t.accent)).tooltip(tr('Drag to change the table height'))
       .on_mouse_down('left', (e, cx) => { cx.stop_propagation(); this.dragH = { id, y: e.position.y, h: this.heights[id] ?? shownH } })
       .child(stroke(16, 6, 6, 16)).child(stroke(16, 11, 11, 16))
+  }
+
+  /** The machines: this computer plus every server added with `hc machine add`. */
+  pickMachine() {
+    const items = [{ header: tr('Run on') }, { label: tr('This computer'), check: this.machine === null, do: { shared: DB_MACH, value: { machine: null } } }]
+    for (const m of machines().filter((x) => x.name !== null)) {
+      items.push({ label: `${m.name}${m.layout === 'unavailable' ? `  (${tr('unreachable')})` : ''}`, check: this.machine === m.name, do: { shared: DB_MACH, value: { machine: m.name } } })
+    }
+    openOverlay({ mod: 'deck', kind: 'popup', width: 320, height: items.reduce((n, i) => n + (i.header ? 24 : 28), 12), props: { menu: 'items', items } })
+  }
+
+  /** The machine menu's choice arrived: look for the containers there. */
+  useMachine(cx, name) {
+    if (name === this.machine) return
+    this.machine = name
+    this.containers = null
+    this.all = []
+    this.container = null
+    this.dbs = null
+    this.closeDb()
+    cx.notify()
   }
 
   /** The databases by worktree: a menu with every container and the worktree it was started from. */
@@ -552,7 +577,7 @@ export class Db {
     cx.notify()
     cx.spawn(async (cx) => {
       try {
-        const r = await exec('bash', table ? ['-c', TABLE_DUMP_SH, '_', this.container, name, table] : ['-c', DUMP_SH, '_', this.container, name], { timeout: 900_000 })
+        const r = await exec('bash', table ? ['-c', TABLE_DUMP_SH, '_', this.container, name, table] : ['-c', DUMP_SH, '_', this.container, name], { timeout: 900_000, on: this.machine })
         this.msg = r.code === 0 ? tr('Saved {file}', { file: r.stdout.trim() }) : tr('Export failed: {error}', { error: r.stderr.trim() })
       } catch (e) {
         this.msg = tr('Export failed: {error}', { error: String(e?.message ?? e) })
@@ -599,7 +624,7 @@ export class Db {
 
   /** A write on `db`: resolves with the rows it changed, rejects with MySQL's error. */
   async write(db, sql) {
-    const r = await exec('docker', ['exec', '-i', this.container, 'sh', '-c', WRITE_SH, db, `${String(sql).replace(/;+\s*$/, '')}; SELECT ROW_COUNT() AS affected`], { timeout: 60_000 })
+    const r = await exec('docker', ['exec', '-i', this.container, 'sh', '-c', WRITE_SH, db, `${String(sql).replace(/;+\s*$/, '')}; SELECT ROW_COUNT() AS affected`], { timeout: 60_000, on: this.machine })
     const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
     if (t.error) throw new Error(t.error)
     return Number(t.rows[0]?.[0] ?? 0)
@@ -1102,7 +1127,7 @@ export class Db {
     cx.notify()
     cx.spawn(async (cx) => {
       try {
-        const r = await exec('bash', ['-c', CSV_SH, '_', this.container, this.db, `${this.db}-${shown.name}`, shown.sql], { timeout: 300_000 })
+        const r = await exec('bash', ['-c', CSV_SH, '_', this.container, this.db, `${this.db}-${shown.name}`, shown.sql], { timeout: 300_000, on: this.machine })
         this.msg = r.code === 0 ? tr('Saved {file}', { file: r.stdout.trim() }) : tr('Export failed: {error}', { error: r.stderr.trim() })
       } catch (e) {
         this.msg = tr('Export failed: {error}', { error: String(e?.message ?? e) })
@@ -1301,18 +1326,33 @@ export class Db {
     if (this.containers === null && !checking() && !this.busy) this.refresh(cx)
     const sel = shared(DB_SEL)
     if (sel && sel.at !== this.seenSel) { this.seenSel = sel.at; this.useContainer(cx, sel.container) }
+    const mach = shared(DB_MACH)
+    if (mach && mach.at !== this.seenMach) { this.seenMach = mach.at; this.useMachine(cx, mach.machine ?? null) }
     const body = []
     let header = null
 
+    // Without databases to show there is no header, but the machine chip stays so one can go back to this computer.
+    const machineBar = () => (machines().some((m) => m.name !== null)
+      ? h_flex().flex_none().gap(8).px(12).pt(12).items_center()
+        .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Machine')))
+        .child(button(t, 'db-machine', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { on: true }))
+        .child(div().flex_1())
+        .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' }))
+      : null)
     if (this.containers && !this.containers.length) {
-      body.push(note(t, tr('No MySQL or MariaDB container is running.')))
+      header = machineBar()
+      body.push(note(t, this.machine ? tr('No MySQL or MariaDB container is running on {machine} (or docker is not available there).', { machine: this.machine }) : tr('No MySQL or MariaDB container is running.')))
     } else if (!this.dbs) {
+      header = machineBar()
       body.push(note(t, this.msg ?? tr('Reading the databases…')))
     } else {
       const many = this.all.length > 1
       const info = this.all.find((c) => c.name === this.container)
       const where = worktreeName(info?.dir)
       header = v_flex().flex_none().gap(8).px(12).pt(12).child(h_flex().gap(8).items_center()
+        .when(machines().some((m) => m.name !== null), (el) => el
+          .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Machine')))
+          .child(button(t, 'db-machine', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { on: true })))
         .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Worktree')))
         .child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many }))
         .child(div().flex_1())
