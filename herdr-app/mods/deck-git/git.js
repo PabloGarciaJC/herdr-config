@@ -407,7 +407,10 @@ export class Git {
         run(['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads']),
       ]).catch((e) => [{ code: 1, stderr: String(e) }, {}, {}, {}])
       if (this.cmp?.key !== key) return
-      const branches = heads.code === 0 ? heads.stdout.split('\n').filter(Boolean) : []
+      // The main branch (master or main) first, as the first candidate; then the rest, newest commit first.
+      const MAIN = ['master', 'main']
+      const branches = (heads.code === 0 ? heads.stdout.split('\n').filter(Boolean) : [])
+        .sort((a, b) => (MAIN.includes(a) ? MAIN.indexOf(a) : 99) - (MAIN.includes(b) ? MAIN.indexOf(b) : 99))
       if (num.code !== 0) {
         this.cmp = { key, base, files: [], branches, error: (num.stderr || '').trim().split('\n').pop() || tr('Compare failed') }
         return cx.notify()
@@ -429,10 +432,11 @@ export class Git {
     })
   }
 
-  /** The branches to compare with, most recently used first. */
+  /** The branches to compare with, most recently used first; the current branch is always offered. */
   baseMenu() {
     const base = cmpBase()
-    const list = (this.cmp?.branches ?? []).filter((b) => b !== this.info.branch).slice(0, 14)
+    const list = (this.cmp?.branches ?? []).slice(0, 14)
+    if (this.info.branch && !list.includes(this.info.branch)) list.push(this.info.branch)
     this.openMenu([
       { header: tr('Compare {branch} with', { branch: this.info.branch }) },
       ...list.map((b) => ({ label: b, check: b === base, do: { shared: CMP_BASE, value: { branch: b } } })),
