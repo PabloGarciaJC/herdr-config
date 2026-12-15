@@ -1,5 +1,5 @@
 // Where the focused terminal is, and hand-offs to the Deck layout's Files page when the layout has one.
-import { layout, run, setShared, focused, panes, spaces } from 'herdr'
+import { layout, run, setShared, shared, focused, panes, spaces } from 'herdr'
 
 function findNode(node, id) {
   if (!node || typeof node !== 'object') return null
@@ -16,6 +16,9 @@ export const hasFiles = () => Boolean(findNode(layout(), 'deck-files'))
 
 /** Where the focused terminal is: its space, machine and folder. */
 export function here() {
+  // While Deck is connected to an ssh terminal's server (deck/remote.js), Git shows that server's folder.
+  const r = shared('deck.remote')
+  if (r?.enabled && r.cwd) return { space: `remote:${r.machine}`, on: r.machine, cwd: r.cwd }
   const space = spaces().find((s) => s.active)
   const f = focused()
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null

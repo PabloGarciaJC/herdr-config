@@ -1,0 +1,99 @@
+// The server of an ssh terminal, for every panel: when the focused terminal runs `ssh <host>`, Deck finds the
+// folder that ssh session is in on the server and publishes { host, machine, enabled, terminal, cwd } under
+// REMOTE_KEY. Files and Git browse that folder through the herdr machine of the same name (`enabled` once it
+// exists), DB queries its MySQL. It stays while that terminal's ssh runs, even when focus goes elsewhere, and
+// ends on Disconnect or when the ssh ends.
+import { hc, exec, focused, home, machines, shared, setShared } from 'herdr'
+import { sshHost, machineName, SESSIONS_SH, pickSession } from './lib/sshhost.js'
+
+export const REMOTE_KEY = 'deck.remote'
+const TICK_KEY = 'deck.remote.tick' // several Deck parts poll; one run every few seconds is enough
+const DISMISS_KEY = 'deck.remote.dismissed' // `${terminal}|${host}` after Disconnect
+const POLL_MS = 2_500
+
+/** ssh options for Deck's own calls: never ask, give up fast, and share one connection per server. */
+export const sshOpts = () => ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+  '-o', 'ControlMaster=auto', '-o', `ControlPath=${home()}/.cache/herdr-deck/cm-%C`, '-o', 'ControlPersist=120']
+
+export const remote = () => shared(REMOTE_KEY) ?? null
+
+let busy = false
+
+export async function pollRemote() {
+  const now = Date.now()
+  if (busy || now - (shared(TICK_KEY) ?? 0) < POLL_MS) return
+  setShared(TICK_KEY, now)
+  busy = true
+  try {
+    await step()
+  } catch {
+    // keep what is published
+  } finally {
+    busy = false
+  }
+}
+
+async function foreground(addr) {
+  if (!addr) return null
+  return JSON.parse((await hc(['get', addr, '--json'])).stdout).foreground ?? null
+}
+
+async function step() {
+  const cur = remote()
+  const addr = focused()?.terminal ?? null
+  const f = await foreground(addr).catch(() => null)
+  const here = sshHost(f?.argv)
+  let dismissed = shared(DISMISS_KEY) ?? null
+  if (dismissed && dismissed !== `${addr}|${here}`) { dismissed = null; setShared(DISMISS_KEY, null) } // looking elsewhere now
+  let terminal = null
+  let host = null
+  let pid = null
+  if (here && !dismissed) {
+    terminal = addr; host = here; pid = f.pid
+  } else if (cur?.terminal && cur.terminal !== addr) {
+    const g = await foreground(cur.terminal).catch(() => null) // a gone terminal counts as ended
+    if (sshHost(g?.argv) === cur.host) { terminal = cur.terminal; host = cur.host; pid = g.pid }
+  }
+  if (!host) {
+    if (cur) setShared(REMOTE_KEY, null)
+    return
+  }
+  const machine = machineName(host)
+  const enabled = machines().some((m) => m.name === machine)
+  let cwd = cur?.host === host && cur?.terminal === terminal ? cur.cwd : null
+  try {
+    await exec('mkdir', ['-p', '-m', '700', `${home()}/.cache/herdr-deck`])
+    const [age, list] = await Promise.all([
+      exec('ps', ['-o', 'etimes=', '-p', String(pid)]),
+      exec('ssh', [...sshOpts(), host, SESSIONS_SH], { timeout: 15_000 }),
+    ])
+    const found = pickSession(list.stdout, Number(String(age.stdout).trim()), 30)
+    if (found) cwd = found
+  } catch {
+    // the folder stays as it was
+  }
+  const next = { host, machine, enabled, terminal, cwd }
+  if (JSON.stringify(next) !== JSON.stringify(cur)) setShared(REMOTE_KEY, next)
+}
+
+/** Back to this computer until an ssh terminal is focused again (this one only after looking elsewhere). */
+export function disconnectRemote() {
+  const cur = remote()
+  if (cur) setShared(DISMISS_KEY, `${cur.terminal}|${cur.host}`)
+  setShared(REMOTE_KEY, null)
+}
+
+/** The person agreed: make the server a herdr machine (copies hc to their home there), so Files and Git reach it. */
+export async function enableRemote() {
+  const cur = remote()
+  if (!cur) return
+  const r = await hc(['machine', 'add', cur.host, '--name', cur.machine, '--install'])
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout || `exit ${r.code}`).trim())
+  setShared(REMOTE_KEY, { ...cur, enabled: true })
+}
+
+/** Where Files and Git look when a server is connected and enabled, else null. */
+export function remoteHere() {
+  const r = remote()
+  return r?.enabled && r.cwd ? { space: `remote:${r.machine}`, on: r.machine, cwd: r.cwd } : null
+}

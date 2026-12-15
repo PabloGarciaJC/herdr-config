@@ -793,6 +793,8 @@ export class Git {
     if (this.info?.repo && this.logKey !== JSON.stringify(opts)) this.reload(cx)
     const t = palette()
     const zoom = settings().zoom ?? 1
+    const rm = shared('deck.remote')
+    if (rm && !rm.enabled) return v_flex().size_full().bg(t.chrome).child(emptyBox(t, `ssh ${rm.host}`, tr('Enable it in FILES to see its repository here.')))
     if (!this.cwd) return v_flex().size_full().bg(t.chrome).child(emptyBox(t, tr('No folder'), tr('Focus a terminal in a repository')))
     if (this.error && !this.info?.repo) return v_flex().size_full().bg(t.chrome).child(emptyBox(t, this.on ? tr("Can't reach {machine}", { machine: this.on }) : tr('Git failed'), this.error))
     if (!this.info) return v_flex().size_full().bg(t.chrome).child(emptyBox(t, tr('Loading repository…')))

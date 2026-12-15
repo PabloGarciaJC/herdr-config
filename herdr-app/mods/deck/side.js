@@ -138,7 +138,8 @@ export class Spaces {
   render(cx) {
     const t = palette()
     const all = spaces()
-    const remotes = machines().map((m) => m.name).filter(Boolean)
+    // Only machines that hold a space get a section: a server reached from an ssh tab (Deck's remote) stays out of the list.
+    const remotes = []
     for (const s of all) if (s.machine && !remotes.includes(s.machine)) remotes.push(s.machine)
     const grouped = remotes.length > 0
     const d = this.drag

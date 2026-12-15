@@ -37,3 +37,22 @@ export function myCnf({ user, password, host }) {
   const quoted = password.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
   return { text: `[client]\nuser=${user}\npassword="${quoted}"\nhost=${host}\n` }
 }
+
+/** The herdr machine name for an ssh host: `user@10.0.0.7` → `10-0-0-7`, `hostinger` → `hostinger`. */
+export const machineName = (host) => String(host).replace(/^.*@/, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'server'
+
+/** Lists, on the server, its interactive ssh shells: `pid <tab> seconds running <tab> folder` per line. */
+export const SESSIONS_SH = String.raw`for p in $(pgrep -u "$(id -un)" -x bash); do tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -q '^SSH_TTY=' || continue; printf '%s\t%s\t%s\n' "$p" "$(ps -o etimes= -p $p | tr -d ' ')" "$(readlink /proc/$p/cwd)"; done`
+
+/** The folder of the server shell that started with this terminal's ssh: the one whose age is closest
+ *  to the ssh's (a login takes a second or two), or null when none is within `slack` seconds. */
+export function pickSession(text, sshAge, slack = 15) {
+  let best = null
+  for (const line of String(text ?? '').split('\n')) {
+    const [pid, age, cwd] = line.split('\t')
+    if (!pid || !cwd || !/^\d+$/.test(age ?? '')) continue
+    const gap = Math.abs(Number(age) - Number(sshAge))
+    if (gap <= slack && (!best || gap < best.gap)) best = { pid: Number(pid), cwd, gap }
+  }
+  return best ? best.cwd : null
+}

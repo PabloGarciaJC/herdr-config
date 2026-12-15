@@ -8,6 +8,7 @@ import { palette, MONO, icon, iconButton, mono, machineTag, load, save, tr, Fiel
 import { openUnsavedDialog } from './confirm.js'
 import { Preview, openFileTab, syncFileTabPaths } from './preview.js'
 import { here, pickedRoot, pickRoot, activePanel } from './nav.js'
+import { remote, pollRemote, enableRemote, disconnectRemote } from './remote.js'
 import { DOWNLOAD_SH } from './lib/download.js'
 import { parseStatusZ } from './lib/gitparse.js'
 import { basename, parentDir, joinPath, relative, tildify, fileBadge, natural, pathCrumbs, foldCrumbs } from './lib/format.js'
@@ -113,6 +114,7 @@ export class Files {
     this.requestAt = shared('deck.files.request')?.at ?? 0
     this.confirmAt = shared(FILES_CONFIRM)?.at ?? 0
     if (checking()) return
+    cx.timer.every(3_000, () => { if (window()?.visible !== false) pollRemote() }) // an ssh terminal's server
     cx.timer.every(10_000, (cx) => {
       // Another machine can't be watched: look again while shown.
       if (this.on && window()?.visible !== false) this.refresh(cx)
@@ -1002,6 +1004,38 @@ export class Files {
       .when(!isDropTarget && !mark && e.dir && this.marks.dirs.has(e.path), (el) => el.child(div().size(6).rounded_full().bg(t.warn).opacity(0.8)))
   }
 
+  /** An ssh terminal's server that herdr can't reach yet: ask before copying hc there. */
+  remoteConsent(t, rm) {
+    const btn = (id, text, onClick, accent) => h_flex().id(id).h(26).px(12).flex_none().items_center().rounded(6).border_1()
+      .border_color(accent ? t.accent : t.line2).font_family(MONO).text_size(11).text_color(accent ? t.accent : t.muted)
+      .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => onClick(cx)).child(text)
+    return v_flex().size_full().bg(t.chrome).p(16).gap(12)
+      .child(div().font_family(MONO).text_size(12).text_color(t.warn).child(`ssh ${rm.host}`))
+      .child(div().font_family(MONO).text_size(11).line_height('16px').text_color(t.muted)
+        .child(tr('To show the files and git of {host} here, herdr copies its helper (hc, about 8 MB) to your home folder on that server, once. Nothing else changes there.', { host: rm.host })))
+      .when(Boolean(this.remoteError), (el) => el.child(div().font_family(MONO).text_size(11).text_color(t.blocked).child(this.remoteError)))
+      .child(h_flex().gap(8)
+        .child(btn('f-remote-enable', this.remoteBusy ? tr('Enabling…') : tr('Enable {host}', { host: rm.host }), (cx) => this.enableRemote(cx), true))
+        .child(btn('f-remote-disconnect', tr('Disconnect'), (cx) => { disconnectRemote(); cx.notify() }, false)))
+  }
+
+  enableRemote(cx) {
+    if (this.remoteBusy) return
+    this.remoteBusy = true
+    this.remoteError = null
+    cx.notify()
+    cx.spawn(async (cx) => {
+      try {
+        await enableRemote()
+      } catch (e) {
+        this.remoteError = String(e?.message ?? e)
+      } finally {
+        this.remoteBusy = false
+        cx.notify()
+      }
+    })
+  }
+
   render(cx) {
     this.sync(cx)
     this.handleShared(cx)
@@ -1009,6 +1043,8 @@ export class Files {
     this.pathInput.sync(cx)
     this.opInput.sync(cx)
     const t = palette()
+    const rm = remote()
+    if (rm && !rm.enabled) return this.remoteConsent(t, rm)
     const rows = this.rows()
     const rootSt = this.root ? this.dirs.get(this.root) : null
     const zoom = settings().zoom ?? 1

@@ -7,7 +7,8 @@ import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
 import { exec, hc, focused, home, writeTextFile, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
 import { activePanel, findNode } from './nav.js'
-import { sshHost, shellQuote, myCnf } from './lib/sshhost.js'
+import { shellQuote, myCnf } from './lib/sshhost.js'
+import { remote, pollRemote, disconnectRemote, sshOpts } from './remote.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
 
 const SYSTEM_SCHEMAS = "'mysql','sys','performance_schema','information_schema'"
@@ -121,7 +122,6 @@ const MYSQL_SH = 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -B --default-cha
 // On a server (the focused terminal runs `ssh <host>`): the same query through ssh. The login comes from
 // the server's own ~/.my.cnf, so no database password is stored here; the session is read-only too.
 const serverMysql = (db, sql, cap) => `mysql -B --default-character-set=utf8mb4 -D ${shellQuote(db)} -e ${shellQuote(sql)} 2>&1 | head -n ${cap}`
-const SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10']
 // The database last opened on each server, so connecting opens it again.
 const SERVER_DB_KEY = 'db.serverDb'
 // Runs on the server with the new ~/.my.cnf on stdin: keeps the old one as ~/.my.cnf.bak, only the user can read it.
@@ -247,8 +247,6 @@ export class Db {
     this.machine = null // where `docker` runs: null = this computer
     this.server = null // ssh host of the focused terminal: its MySQL replaces the containers (read-only)
     this.fgBusy = false
-    this.serverTerm = null // the terminal whose ssh gave this.server: it stays connected while that ssh runs
-    this.dismissed = null // `${terminal}|${host}` after Disconnect: don't reconnect while still looking at it
     this.loginNeeded = false // the server's MySQL refused us: show the login form
     this.loginOpen = false // the form opened from the header to change the login
     this.loginBusy = false
@@ -304,7 +302,7 @@ export class Db {
       if (win()?.visible !== false && activePanel() === 'db') this.refresh(cx)
     })
     cx.timer.every(3_000, (cx) => {
-      if (win()?.visible !== false && activePanel() === 'db') this.followTerminal(cx)
+      if (win()?.visible !== false) { pollRemote(); this.syncRemote(cx) }
     })
   }
 
@@ -321,7 +319,7 @@ export class Db {
 
   /** The query on the server of the focused terminal, through ssh. */
   async serverQuery(db, sql, cap) {
-    const r = await exec('ssh', [...SSH_OPTS, this.server, serverMysql(db, `SET SESSION TRANSACTION READ ONLY; ${sql}`, cap)], { timeout: 30_000 })
+    const r = await exec('ssh', [...sshOpts(), this.server, serverMysql(db, `SET SESSION TRANSACTION READ ONLY; ${sql}`, cap)], { timeout: 30_000 })
     if (r.code === 255) throw new Error(tr('ssh {host}: {error}', { host: this.server, error: (r.stderr ?? '').trim() || tr('cannot connect') }))
     const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
     if (t.error && /Access denied/i.test(t.error)) this.loginNeeded = true
@@ -329,45 +327,22 @@ export class Db {
     return t
   }
 
-  /** The DB page connects to a server when the focused terminal runs `ssh <host>`, and stays on it while that ssh
-   *  runs, even when focus goes elsewhere (another tab, a chat). It leaves on Disconnect or when the ssh ends. */
-  followTerminal(cx) {
-    if (this.fgBusy) return
-    const addr = focused()?.terminal ?? null
-    if (!addr && !this.serverTerm) return
-    this.fgBusy = true
-    cx.spawn(async (cx) => {
-      const hostOf = async (a) => (a ? sshHost(JSON.parse((await hc(['get', a, '--json'])).stdout).foreground?.argv) : null)
-      try {
-        const here = await hostOf(addr).catch(() => null)
-        if (this.dismissed && this.dismissed !== `${addr}|${here}`) this.dismissed = null // looking at something else: connect on sight again
-        if (here && !this.dismissed) {
-          this.useServer(cx, here, addr)
-        } else if (this.server && this.serverTerm && this.serverTerm !== addr) {
-          const still = await hostOf(this.serverTerm).catch(() => null) // a gone terminal counts as ended
-          if (still !== this.server) this.useServer(cx, null)
-        } else if (this.server && !here) {
-          this.useServer(cx, null) // the server's own terminal left it (exit)
-        }
-      } catch {
-        // keep showing what it shows
-      } finally {
-        this.fgBusy = false
-      }
-    })
+  /** The server of the ssh terminal Deck is connected to (deck/remote.js): its MySQL replaces the containers. */
+  syncRemote(cx) {
+    const host = remote()?.host ?? null
+    if (host !== this.server) this.useServer(cx, host)
   }
 
-  /** The Disconnect button: back to this computer until another ssh terminal (or this one again, later) is focused. */
+  /** The Disconnect button: back to this computer, for every panel. */
   disconnectServer(cx) {
-    this.dismissed = `${this.serverTerm}|${this.server}`
+    disconnectRemote()
     this.useServer(cx, null)
   }
 
-  useServer(cx, host, term = null) {
+  useServer(cx, host) {
     host = host || null
-    if (host === this.server) { if (host) this.serverTerm = term; return }
+    if (host === this.server) return
     this.server = host
-    this.serverTerm = host ? term : null
     this.loginNeeded = false
     this.loginOpen = false
     this.loginError = null
@@ -398,7 +373,7 @@ export class Db {
         await exec('mkdir', ['-p', '-m', '700', dir])
         await exec('chmod', ['700', dir])
         await writeTextFile(file, cnf.text, null)
-        const r = await exec('bash', ['-c', 'ssh "$@" < "$0"; c=$?; rm -f "$0"; exit $c', file, ...SSH_OPTS, host, SAVE_CNF_SH], { timeout: 30_000 })
+        const r = await exec('bash', ['-c', 'ssh "$@" < "$0"; c=$?; rm -f "$0"; exit $c', file, ...sshOpts(), host, SAVE_CNF_SH], { timeout: 30_000 })
         if (r.code !== 0) throw new Error((r.stderr ?? '').trim() || `exit ${r.code}`)
         this.loginNeeded = false
         this.loginOpen = false
@@ -1486,6 +1461,7 @@ export class Db {
     this.loginHost.sync(cx)
     if (this.loginPass.state() !== this.maskedState) { this.maskedState = this.loginPass.state(); this.maskedState.set_masked(true) }
     const t = palette()
+    if (!checking()) this.syncRemote(cx)
     if (this.containers === null && !checking() && !this.busy) this.refresh(cx)
     const sel = shared(DB_SEL)
     if (sel && sel.at !== this.seenSel) { this.seenSel = sel.at; this.useContainer(cx, sel.container) }

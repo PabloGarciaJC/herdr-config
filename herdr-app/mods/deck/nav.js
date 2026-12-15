@@ -1,5 +1,6 @@
 // Moving between the deck's parts: layout nodes, the panel's pages, and hand-offs between parts.
 import { layout, run, setShared, shared, focused, panes, agents, spaces, theme, settings, layoutOptions } from 'herdr'
+import { remoteHere } from './remote.js'
 import { ACCENT_KEY, isLightTheme, layoutMatchesAccent, withLayoutAccent } from './lib/theme.js'
 
 export const PANELS = [
@@ -125,6 +126,8 @@ export function pickAgent(a) {
 
 /** Where the focused terminal is: its space, machine and folder. */
 export function here() {
+  const r = remoteHere() // an ssh terminal's server folder, while connected
+  if (r) return r
   const f = focused()
   const space = spaces().find((s) => s.active) ?? (f?.space ? spaces().find((s) => s.id === f.space) : null)
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null
