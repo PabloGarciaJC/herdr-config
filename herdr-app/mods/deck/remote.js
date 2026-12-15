@@ -3,13 +3,22 @@
 // REMOTE_KEY. Files and Git browse that folder through the herdr machine of the same name (`enabled` once it
 // exists), DB queries its MySQL. It stays while that terminal's ssh runs, even when focus goes elsewhere, and
 // ends on Disconnect or when the ssh ends.
-import { hc, exec, focused, home, machines, shared, setShared } from 'herdr'
+import { hc, exec, focused, home, machines, spaces, run, shared, setShared } from 'herdr'
+import { load, save } from './ui.js'
 import { sshHost, machineName, SESSIONS_SH, pickSession } from './lib/sshhost.js'
 
 export const REMOTE_KEY = 'deck.remote'
 const TICK_KEY = 'deck.remote.tick' // several Deck parts poll; one run every few seconds is enough
 const DISMISS_KEY = 'deck.remote.dismissed' // `${terminal}|${host}` after Disconnect
 const POLL_MS = 2_500
+const MACHINES_KEY = 'remote.machines' // machines Deck added for ssh tabs: they get no space in the sidebar
+
+/** Herdr opens a space on a machine when it is added; Deck's servers live in ssh tabs, so close those. */
+export function closeRemoteSpaces() {
+  const mine = load(MACHINES_KEY, [])
+  if (!mine.length) return
+  for (const s of spaces()) if (s.machine && mine.includes(s.machine)) run('space.close', { id: s.id })
+}
 
 /** ssh options for Deck's own calls: never ask, give up fast, and share one connection per server. */
 export const sshOpts = () => ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
@@ -23,6 +32,7 @@ export async function pollRemote() {
   const now = Date.now()
   if (busy || now - (shared(TICK_KEY) ?? 0) < POLL_MS) return
   setShared(TICK_KEY, now)
+  closeRemoteSpaces()
   busy = true
   try {
     await step()
@@ -60,6 +70,10 @@ async function step() {
   }
   const machine = machineName(host)
   const enabled = machines().some((m) => m.name === machine)
+  if (enabled) {
+    const mine = load(MACHINES_KEY, [])
+    if (!mine.includes(machine)) { save(MACHINES_KEY, [...mine, machine]); closeRemoteSpaces() }
+  }
   let cwd = cur?.host === host && cur?.terminal === terminal ? cur.cwd : null
   try {
     await exec('mkdir', ['-p', '-m', '700', `${home()}/.cache/herdr-deck`])
@@ -89,6 +103,9 @@ export async function enableRemote() {
   if (!cur) return
   const r = await hc(['machine', 'add', cur.host, '--name', cur.machine, '--install'])
   if (r.code !== 0) throw new Error((r.stderr || r.stdout || `exit ${r.code}`).trim())
+  const mine = load(MACHINES_KEY, [])
+  if (!mine.includes(cur.machine)) save(MACHINES_KEY, [...mine, cur.machine])
+  closeRemoteSpaces()
   setShared(REMOTE_KEY, { ...cur, enabled: true })
 }
 
