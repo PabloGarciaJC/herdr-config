@@ -1490,16 +1490,24 @@ export class Db {
       const many = this.all.length > 1
       const info = this.all.find((c) => c.name === this.container)
       const where = worktreeName(info?.dir)
+      // The left part's width from its texts (mono 11px is about 6.6px a character; each button adds 22px).
+      const headTexts = [machines().some((m) => m.name !== null) ? `Machine ${this.machine ?? 'This computer'}  ⇄` : '',
+        this.server ? `Server ssh ${this.server}  ·  read-only Login` : `Worktree ${where || shortName(this.container)} · ${info?.project || shortName(this.container)}  ⇄`]
+      const headW = headTexts.reduce((w, x) => w + [...x].length * 6.6, 0) + 90
       // The left part (machine, server or worktree, container) scrolls sideways when it doesn't fit; the buttons stay.
       header = v_flex().flex_none().gap(8).px(12).pt(12).child(h_flex().gap(8).items_center()
-        .child(h_flex().id('db-head-left').flex_1().min_w(0).gap(8).items_center().overflow_x_scrollbar()
+        .child(v_flex().relative().flex_1().min_w(0).h(36)
+        .child(h_flex().id('db-head-left').w_full().h(28).items_center().overflow_x_scroll()
+        .child(h_flex().flex_none().min_w(headW).h_full().gap(8).items_center()
         .when(machines().some((m) => m.name !== null), (el) => el
           .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Machine')))
           .child(button(t, 'db-machine', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { on: true })))
         .child(this.server
           ? this.serverChip(t)
           : div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Worktree')))
-        .when(!this.server, (el) => el.child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many }))))
+        .when(!this.server, (el) => el.child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many })))))
+        .child(div().absolute().left_0().right_0().bottom_0().h(6)
+          .child(Scrollbar.horizontal('db-head-left').absolute().inset_0().mode('always'))))
         .child(iconButton(t, 'db-zoom', this.zoomed ? 'min' : 'max', this.zoomed ? tr('Unzoom') : tr('Zoom'), (_e, cx) => this.toggleZoom(cx), { on: this.zoomed, size: 24, glyph: 14 }))
         .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
       if (this.editMode) header = header.child(div().px(10).py(6).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(tr('Editing is on: changes are written to the database.')))

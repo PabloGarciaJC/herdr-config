@@ -2,7 +2,7 @@
 // a filter, keyboard moves, file/folder creation, rename and delete, a context menu, and an
 // editable preview below (or in a tab of its own). Works on this computer and remote machines.
 import { div } from 'gpui-kit'
-import { h_flex, v_flex, Input, ScrollHandle } from 'gpui-base'
+import { h_flex, v_flex, Input, ScrollHandle, Scrollbar } from 'gpui-base'
 import { exec, watchFolder, home, shared, setShared, openOverlay, settings, window, checking, notify } from 'herdr'
 import { palette, MONO, icon, iconButton, mono, machineTag, load, save, tr, Field } from './ui.js'
 import { openUnsavedDialog } from './confirm.js'
@@ -875,7 +875,7 @@ export class Files {
       ? div().flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(6).border_1().border_color(t.accent).bg(t.panel2)
         .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
         .child(Input.new(this.pathInput.state()).h_full().font_family(MONO).text_size(11.5).text_color(t.foreground))
-      : h_flex().id('crumbs').flex_1().min_w(0).h(28).px(4).items_center().rounded(6).overflow_x_scrollbar()
+      : h_flex().id('crumbs').w_full().h(28).px(4).items_center().rounded(6).overflow_x_scroll()
         .font_family(MONO).text_size(11.5).text_color(t.muted).cursor_text().hover((s) => s.bg(t.panel2))
         .tooltip(`${tildify(root, homeDir)}\n${tr('Click to type a path')}`)
         .on_size_change((size, cx) => {
@@ -890,8 +890,9 @@ export class Files {
           cx.notify()
         })
         .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); if (this.root) this.rootMenu() })
-        // The crumbs sit in one row that keeps its full width, so a long path overflows and scrolls sideways.
-        .child(h_flex().flex_none().gap(2).items_center()
+        // The crumbs sit in one row as wide as they measure, so a long path overflows and scrolls sideways
+        // (the bar below is always shown, as in the DB tables).
+        .child(h_flex().min_w(measure(shown) + 8).h_full().flex_none().gap(2).items_center()
         .when(Boolean(this.on), (el) => el.child(machineTag(t, this.on).mr(4)))
         .children(shown.flatMap((c, i) => {
           const last = i === shown.length - 1
@@ -901,9 +902,14 @@ export class Files {
               .tooltip(hidden.map((h) => h.text).join('/'))
           return [...(sepBefore(shown, i) ? [div().flex_none().text_color(t.dim).child('/')] : []), crumb]
         })))
+    // The bar gets its own strip under the path, so it never covers the text.
+    const crumbsBox = this.editing ? crumbs : v_flex().relative().flex_1().min_w(0).h(36)
+      .child(crumbs)
+      .child(div().absolute().left_0().right_0().bottom_0().h(6)
+        .child(Scrollbar.horizontal('crumbs').absolute().inset_0().mode('always')))
     return h_flex().h(40).flex_none().px(8).gap(4).items_center().border_b(1).border_color(t.border)
       .child(iconButton(t, 'f-up', 'up', tr('Parent folder'), (_e, cx) => this.root && this.root !== '/' && this.goRoot(parentDir(this.root), cx)))
-      .child(crumbs)
+      .child(crumbsBox)
       .child(iconButton(t, 'f-new-file', 'file-plus', createRel ? tr('New file in {dir}', { dir: createRel }) : tr('New file'),
         (_e, cx) => createDir && this.startCreate(createDir, false, cx), { disabled: !createDir }))
       .child(iconButton(t, 'f-new-folder', 'folder-plus', createRel ? tr('New folder in {dir}', { dir: createRel }) : tr('New folder'),
