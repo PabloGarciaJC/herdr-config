@@ -869,12 +869,13 @@ export class Files {
     const sepBefore = (list, i) => i > 0 && list[i - 1]?.path !== '/'
     const measure = (list) => list.reduce((w, c, i) => w + (i ? 2 : 0) + ([...(c?.text ?? '…')].length * ch + 6)
       + (sepBefore(list, i) ? ch + 2 : 0), fixed)
-    const { shown, hidden, tight } = foldCrumbs(pathCrumbs(root, homeDir), this.crumbsW ?? Infinity, measure)
+    // Every crumb is shown; a long path scrolls sideways instead of folding into «…».
+    const { shown, hidden, tight } = foldCrumbs(pathCrumbs(root, homeDir), Infinity, measure)
     const crumbs = this.editing
       ? div().flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(6).border_1().border_color(t.accent).bg(t.panel2)
         .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
         .child(Input.new(this.pathInput.state()).h_full().font_family(MONO).text_size(11.5).text_color(t.foreground))
-      : h_flex().id('crumbs').flex_1().min_w(0).h(28).px(4).gap(2).items_center().rounded(6).overflow_hidden()
+      : h_flex().id('crumbs').flex_1().min_w(0).h(28).px(4).gap(2).items_center().rounded(6).overflow_x_scrollbar()
         .font_family(MONO).text_size(11.5).text_color(t.muted).cursor_text().hover((s) => s.bg(t.panel2))
         .tooltip(`${tildify(root, homeDir)}\n${tr('Click to type a path')}`)
         .on_size_change((size, cx) => {
