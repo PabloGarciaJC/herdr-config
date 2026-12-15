@@ -1461,7 +1461,11 @@ export class Db {
     this.loginHost.sync(cx)
     if (this.loginPass.state() !== this.maskedState) { this.maskedState = this.loginPass.state(); this.maskedState.set_masked(true) }
     const t = palette()
-    if (!checking()) this.syncRemote(cx)
+    // A change of server is applied right after this render (changing state and notifying inside render is refused).
+    if (!checking() && !this.syncQueued && (remote()?.host ?? null) !== this.server) {
+      this.syncQueued = true
+      cx.timer.after(0, (cx) => { this.syncQueued = false; this.syncRemote(cx) })
+    }
     if (this.containers === null && !checking() && !this.busy) this.refresh(cx)
     const sel = shared(DB_SEL)
     if (sel && sel.at !== this.seenSel) { this.seenSel = sel.at; this.useContainer(cx, sel.container) }
