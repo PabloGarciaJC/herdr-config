@@ -10,7 +10,7 @@ import {
   antigravityLogin, antigravityHeartbeat, antigravitySetupState, enableAntigravityStatusLine, accounts, pump, rev,
 } from './data.js'
 import { pickAgent } from './nav.js'
-import { remote, remoteAuth, disconnectRemote, chatRemote } from './remote.js'
+import { remote, remoteAuth, disconnectRemote, chatRemote, disconnectedHere, reconnectRemote } from './remote.js'
 import { spaceMark } from './tabs.js'
 import { ContinueCard, handoffOf } from './continue.js'
 import { ConversationsCard } from './conversations.js'
@@ -66,6 +66,16 @@ export function shownAgent() {
 }
 
 export class Agent {
+  /** This tab's ssh terminal was disconnected from Deck: connect it again. */
+  reconnectCard(t, host) {
+    return v_flex().flex_none().rounded(10).border_1().border_color(t.border).bg(t.panel2).overflow_hidden().p(14).gap(12)
+      .child(div().font_family(MONO).text_size(12).text_color(t.warn).child(`ssh ${host}`))
+      .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Disconnected from Deck. Connect to see this server in Agent, Files, Git and DB again.')))
+      .child(h_flex().child(h_flex().id('a-ssh-reconnect').h(28).px(14).flex_none().items_center().rounded(6).border_1()
+        .border_color(t.accent).font_family(MONO).text_size(11.5).text_color(t.accent).cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { reconnectRemote(); cx.notify() }).child(tr('Connect {host}', { host }))))
+  }
+
   /** An ssh terminal's server: let Claude work there over ssh, or take that back. */
   serverCard(t, rm) {
     const auth = remoteAuth()
@@ -353,7 +363,8 @@ export class Agent {
     const now = Date.now()
     const a = shownAgent()
     const rm = remote()
-    const body = a ? (rm ? [...this.page(t, a, now, cx), this.serverCard(t, rm)] : this.page(t, a, now, cx)) : rm ? [this.serverCard(t, rm)] : [emptyBox(t, tr('No agent in this tab'), tr('Switch to an agent’s tab to see its context, limits and cost'))]
+    const back = rm ? null : disconnectedHere()
+    const body = back && !a ? [this.reconnectCard(t, back)] : a ? (rm ? [...this.page(t, a, now, cx), this.serverCard(t, rm)] : this.page(t, a, now, cx)) : rm ? [this.serverCard(t, rm)] : [emptyBox(t, tr('No agent in this tab'), tr('Switch to an agent’s tab to see its context, limits and cost'))]
     return v_flex().id('deck-agent').size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .child(v_flex().id('ag-scroll').flex_1().min_h(0).p(12).gap(12).overflow_y_scrollbar().children(body))
   }

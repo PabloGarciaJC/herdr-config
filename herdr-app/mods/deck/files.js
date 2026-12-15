@@ -8,7 +8,7 @@ import { palette, MONO, icon, iconButton, mono, machineTag, load, save, tr, Fiel
 import { openUnsavedDialog } from './confirm.js'
 import { Preview, openFileTab, syncFileTabPaths } from './preview.js'
 import { here, pickedRoot, pickRoot, activePanel } from './nav.js'
-import { remote, pollRemote, enableRemote, disconnectRemote } from './remote.js'
+import { remote, pollRemote, enableRemote, disconnectRemote, disconnectedHere, reconnectRemote } from './remote.js'
 import { DOWNLOAD_SH } from './lib/download.js'
 import { parseStatusZ } from './lib/gitparse.js'
 import { basename, parentDir, joinPath, relative, tildify, fileBadge, natural, pathCrumbs, foldCrumbs } from './lib/format.js'
@@ -1046,6 +1046,13 @@ export class Files {
     const t = palette()
     const rm = remote()
     if (rm && !rm.enabled) return this.remoteConsent(t, rm)
+    const back = rm ? null : disconnectedHere()
+    if (back) return v_flex().size_full().bg(t.chrome).p(16).gap(12)
+      .child(div().font_family(MONO).text_size(12).text_color(t.warn).child(`ssh ${back}`))
+      .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Disconnected from Deck.')))
+      .child(h_flex().child(h_flex().id('f-remote-reconnect').h(26).px(12).flex_none().items_center().rounded(6).border_1()
+        .border_color(t.accent).font_family(MONO).text_size(11).text_color(t.accent).cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { reconnectRemote(); cx.notify() }).child(tr('Connect {host}', { host: back }))))
     const rows = this.rows()
     const rootSt = this.root ? this.dirs.get(this.root) : null
     const zoom = settings().zoom ?? 1

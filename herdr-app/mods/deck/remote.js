@@ -108,11 +108,16 @@ async function stepRemote() {
   const f = await foreground(addr).catch(() => null)
   const here = sshHost(f?.argv)
   let dismissed = shared(DISMISS_KEY) ?? null
-  if (dismissed && dismissed !== `${addr}|${here}`) { dismissed = null; setShared(DISMISS_KEY, null) } // looking elsewhere now
+  // Disconnect holds while its terminal's tab is shown; leaving that tab (or its ssh ending) forgets it.
+  if (dismissed) {
+    const [dTerm, dHost] = dismissed.split('|')
+    const g = await foreground(dTerm).catch(() => null)
+    if (!inShownTab({ terminal: dTerm }) || sshHost(g?.argv) !== dHost) { dismissed = null; setShared(DISMISS_KEY, null) }
+  }
   let terminal = null
   let host = null
   let pid = null
-  if (here && !dismissed) {
+  if (here && dismissed !== `${addr}|${here}`) {
     terminal = addr; host = here; pid = f.pid
   } else if (cur?.terminal && cur.terminal !== addr) {
     const g = await foreground(cur.terminal).catch(() => null) // a gone terminal counts as ended
