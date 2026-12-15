@@ -194,5 +194,19 @@ export async function chatRemote() {
   const dir = `${home()}/.local/share/herdr-deck/servers/${r.machine}`
   await exec('mkdir', ['-p', dir])
   const pane = panes().find((p) => p.terminal === r.terminal)?.pane
-  run('pane.split', { direction: 'right', ...(pane ? { pane } : {}), argv: ['bash', '-lc', `cd '${dir}' && exec claude`] })
+  // The chat starts with the person's own authorization as its first message (they pressed the button, and it
+  // stays visible in the chat), built from whatever server and folder this ssh is on: any host or cloud.
+  // Claude Code's own checks still review every command.
+  const msg = authMessage(r)
+  run('pane.split', { direction: 'right', ...(pane ? { pane } : {}), argv: ['bash', '-lc', 'cd "$1" && exec claude "$2"', 'deck-chat', dir, msg] })
+}
+
+/** The first message of a server chat: which server, which folder, what is allowed. */
+export function authMessage(r) {
+  const where = r.cwd ? ` en la carpeta ${r.cwd}` : ''
+  return `Te autorizo a trabajar en el servidor \`${r.host}\` por ssh (\`ssh ${r.host} '<comando>'\`, con mi ~/.ssh/config)${where}. `
+    + 'Podés leer sin preguntarme: archivos, logs, git status/log/diff y consultas SELECT. '
+    + 'Antes de cualquier cambio en el servidor (editar o borrar archivos, git pull/commit, instalar, reiniciar, escribir en la base) pedime permiso. '
+    + 'No leas ni muestres archivos con credenciales (.env, wp-config.php y similares) salvo que te lo pida. '
+    + 'Para empezar, decime brevemente qué hay en esa carpeta.'
 }
