@@ -39,6 +39,14 @@ if ! grep -q 'herdr-resume.sh' "$cfg"; then
     | .hooks.SessionEnd = ((.hooks.SessionEnd // []) + [{hooks: [{type: "command", command: $c, timeout: 10}]}])
   ' "$cfg" > "$tmp" && mv "$tmp" "$cfg"
 fi
+# Hook that tells Claude which server was authorized from Deck's AGENT panel (added once).
+chmod +x "$HOME/.claude/hooks/herdr-ssh-auth.sh"
+if ! grep -q 'herdr-ssh-auth.sh' "$cfg"; then
+  tmp=$(mktemp)
+  jq --arg c "$HOME/.claude/hooks/herdr-ssh-auth.sh" '
+    .hooks.UserPromptSubmit = ((.hooks.UserPromptSubmit // []) + [{hooks: [{type: "command", command: $c, timeout: 10}]}])
+  ' "$cfg" > "$tmp" && mv "$tmp" "$cfg"
+fi
 
 echo "3/6 Fonts (Noto Sans Symbols for ⏵ and ⎿)"
 fc-cache -f >/dev/null 2>&1 || true

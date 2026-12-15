@@ -14,6 +14,7 @@ herdr-app/keys.json|$HERDR/keys.json
 herdr-app/settings.json|$HERDR/settings.json
 claude/deck-statusline.sh|$HOME/.claude/deck-statusline.sh
 claude/herdr-resume.sh|$HOME/.claude/hooks/herdr-resume.sh
+claude/herdr-ssh-auth.sh|$HOME/.claude/hooks/herdr-ssh-auth.sh
 fonts/NotoSansSymbols2-Regular.ttf|$HOME/.local/share/fonts/NotoSansSymbols2-Regular.ttf
 fonts/NotoSansSymbols-Variable.ttf|$HOME/.local/share/fonts/NotoSansSymbols-Variable.ttf
 fonts/OFL.txt|$HOME/.local/share/fonts/OFL.txt

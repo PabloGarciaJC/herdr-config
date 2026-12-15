@@ -3,7 +3,7 @@
 // REMOTE_KEY. Files and Git browse that folder through the herdr machine of the same name (`enabled` once it
 // exists), DB queries its MySQL. It stays while that terminal's ssh runs, even when focus goes elsewhere, and
 // ends on Disconnect or when the ssh ends.
-import { hc, exec, focused, home, machines, spaces, run, shared, setShared } from 'herdr'
+import { hc, exec, focused, home, machines, spaces, run, shared, setShared, readTextFile, writeTextFile } from 'herdr'
 import { load, save } from './ui.js'
 import { sshHost, machineName, SESSIONS_SH, pickSession } from './lib/sshhost.js'
 
@@ -11,6 +11,10 @@ export const REMOTE_KEY = 'deck.remote'
 const TICK_KEY = 'deck.remote.tick' // several Deck parts poll; one run every few seconds is enough
 const DISMISS_KEY = 'deck.remote.dismissed' // `${terminal}|${host}` after Disconnect
 const POLL_MS = 2_500
+const AUTH_KEY = 'deck.remote.auth' // { host, cwd, since } while the person lets Claude work on that server
+// Read by ~/.claude/hooks/herdr-ssh-auth.sh, which tells every Claude session on this computer.
+const authFile = () => `${home()}/.local/state/herdr-deck/ssh-auth.json`
+let authLoaded = false
 const MACHINES_KEY = 'remote.machines' // machines Deck added for ssh tabs: they get no space in the sidebar
 
 /** Herdr opens a space on a machine when it is added; Deck's servers live in ssh tabs, so close those. */
@@ -48,7 +52,43 @@ async function foreground(addr) {
   return JSON.parse((await hc(['get', addr, '--json'])).stdout).foreground ?? null
 }
 
+export const remoteAuth = () => shared(AUTH_KEY) ?? null
+
+async function writeAuth(auth) {
+  await exec('mkdir', ['-p', '-m', '700', `${home()}/.local/state/herdr-deck`])
+  await writeTextFile(authFile(), JSON.stringify(auth ?? {}) + '\n', null)
+  setShared(AUTH_KEY, auth)
+}
+
+/** The person lets Claude work on the connected server over ssh (asked before any change there). */
+export async function authorizeRemote() {
+  const r = remote()
+  if (r) await writeAuth({ host: r.host, cwd: r.cwd ?? null, since: new Date().toISOString() })
+}
+
+export async function revokeRemote() {
+  await writeAuth(null)
+}
+
+/** The authorization belongs to the connection: it ends with it and follows its folder. */
+async function keepAuth(next) {
+  if (!authLoaded) {
+    authLoaded = true
+    const saved = JSON.parse((await readTextFile(authFile()).catch(() => '')) || '{}')
+    setShared(AUTH_KEY, saved?.host ? saved : null)
+  }
+  const auth = remoteAuth()
+  if (!auth) return
+  if (!next || next.host !== auth.host) await writeAuth(null)
+  else if (next.cwd && next.cwd !== auth.cwd) await writeAuth({ ...auth, cwd: next.cwd })
+}
+
 async function step() {
+  await stepRemote()
+  await keepAuth(remote()).catch(() => {})
+}
+
+async function stepRemote() {
   const cur = remote()
   const addr = focused()?.terminal ?? null
   const f = await foreground(addr).catch(() => null)
@@ -95,6 +135,7 @@ export function disconnectRemote() {
   const cur = remote()
   if (cur) setShared(DISMISS_KEY, `${cur.terminal}|${cur.host}`)
   setShared(REMOTE_KEY, null)
+  if (remoteAuth()) revokeRemote().catch(() => {})
 }
 
 /** The person agreed: make the server a herdr machine (copies hc to their home there), so Files and Git reach it. */
