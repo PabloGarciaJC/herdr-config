@@ -1488,8 +1488,8 @@ export class Db {
         .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' }))
       : null)
     if (this.containers && !this.containers.length) {
-      header = machineBar()
-      body.push(note(t, this.machine ? tr('No MySQL or MariaDB container is running on {machine} (or docker is not available there).', { machine: this.machine }) : tr('No MySQL or MariaDB container is running.')))
+      // Nothing to connect to: only a message, no machine bar.
+      body.push(note(t, tr('No databases available.')))
     } else if (!this.dbs) {
       header = this.server ? h_flex().flex_none().px(12).pt(12).child(this.serverChip(t)) : machineBar()
       if (this.server && (this.loginNeeded || this.loginOpen)) {
