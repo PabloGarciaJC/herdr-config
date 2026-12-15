@@ -4,7 +4,7 @@ import { div, uniform_list, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Scrollbar } from 'gpui-base'
 import { exec, readTextFile, watchFolder, openOverlay, shared, settings, home, notify, window as win, checking, layoutOptions } from 'herdr'
 import { palette, MONO, icon, iconButton, label, mono, emptyBox, machineTag, load, save, tr, Field } from './ui.js'
-import { here, hasFiles } from './nav.js'
+import { here, hasFiles, shownRemote } from './nav.js'
 import { diffRows, diffView } from './diffview.js'
 import { parseDiff } from './lib/diff.js'
 import { logArgs, parseStatusZ, parseNumstatZ, parseLog, groupChanges, parseRefs, checkoutArgs } from './lib/gitparse.js'
@@ -803,7 +803,7 @@ export class Git {
     if (this.info?.repo && this.logKey !== JSON.stringify(opts)) this.reload(cx)
     const t = palette()
     const zoom = settings().zoom ?? 1
-    const rm = shared('deck.remote')
+    const rm = shownRemote()
     if (rm && !rm.enabled) return v_flex().size_full().bg(t.chrome).child(emptyBox(t, `ssh ${rm.host}`, tr('Enable it in FILES to see its repository here.')))
     if (!this.cwd) return v_flex().size_full().bg(t.chrome).child(emptyBox(t, tr('No folder'), tr('Focus a terminal in a repository')))
     if (this.error && !this.info?.repo) return v_flex().size_full().bg(t.chrome).child(emptyBox(t, this.on ? tr("Can't reach {machine}", { machine: this.on }) : tr('Git failed'), this.error))

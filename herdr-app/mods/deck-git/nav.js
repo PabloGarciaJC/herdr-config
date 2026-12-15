@@ -15,9 +15,16 @@ function findNode(node, id) {
 export const hasFiles = () => Boolean(findNode(layout(), 'deck-files'))
 
 /** Where the focused terminal is: its space, machine and folder. */
+/** Deck's ssh connection (deck/remote.js), only while the shown tab holds its terminal. */
+export function shownRemote() {
+  const r = shared('deck.remote')
+  const tab = panes().find((p) => p.pane === focused()?.pane)?.tab
+  return r && tab && panes().some((p) => p.terminal === r.terminal && p.tab === tab) ? r : null
+}
+
 export function here() {
   // While Deck is connected to an ssh terminal's server (deck/remote.js), Git shows that server's folder.
-  const r = shared('deck.remote')
+  const r = shownRemote()
   if (r?.enabled && r.cwd) return { space: `remote:${r.machine}`, on: r.machine, cwd: r.cwd }
   const space = spaces().find((s) => s.active)
   const f = focused()

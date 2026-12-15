@@ -28,7 +28,21 @@ export function closeRemoteSpaces() {
 export const sshOpts = () => ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
   '-o', 'ControlMaster=auto', '-o', `ControlPath=${home()}/.cache/herdr-deck/cm-%C`, '-o', 'ControlPersist=120']
 
-export const remote = () => shared(REMOTE_KEY) ?? null
+/** The connection, whichever tab is shown (it lives while that terminal's ssh runs). */
+const current = () => shared(REMOTE_KEY) ?? null
+
+/** True when the shown tab holds that terminal: the server only shows in its own tab. */
+export function inShownTab(r) {
+  const all = panes()
+  const tab = all.find((p) => p.pane === focused()?.pane)?.tab
+  return Boolean(tab && all.some((p) => p.terminal === r.terminal && p.tab === tab))
+}
+
+/** The connection, only while its ssh terminal's tab is shown; null elsewhere, so the panels stay local. */
+export const remote = () => {
+  const r = current()
+  return r && inShownTab(r) ? r : null
+}
 
 let busy = false
 
@@ -62,7 +76,7 @@ async function writeAuth(auth) {
 
 /** The person lets Claude work on the connected server over ssh (asked before any change there). */
 export async function authorizeRemote() {
-  const r = remote()
+  const r = current()
   if (r) await writeAuth({ host: r.host, cwd: r.cwd ?? null, since: new Date().toISOString() })
 }
 
@@ -85,11 +99,11 @@ async function keepAuth(next) {
 
 async function step() {
   await stepRemote()
-  await keepAuth(remote()).catch(() => {})
+  await keepAuth(current()).catch(() => {})
 }
 
 async function stepRemote() {
-  const cur = remote()
+  const cur = current()
   const addr = focused()?.terminal ?? null
   const f = await foreground(addr).catch(() => null)
   const here = sshHost(f?.argv)
@@ -132,7 +146,7 @@ async function stepRemote() {
 
 /** Back to this computer until an ssh terminal is focused again (this one only after looking elsewhere). */
 export function disconnectRemote() {
-  const cur = remote()
+  const cur = current()
   if (cur) setShared(DISMISS_KEY, `${cur.terminal}|${cur.host}`)
   setShared(REMOTE_KEY, null)
   if (remoteAuth()) revokeRemote().catch(() => {})
@@ -140,7 +154,7 @@ export function disconnectRemote() {
 
 /** The person agreed: make the server a herdr machine (copies hc to their home there), so Files and Git reach it. */
 export async function enableRemote() {
-  const cur = remote()
+  const cur = current()
   if (!cur) return
   const r = await hc(['machine', 'add', cur.host, '--name', cur.machine, '--install'])
   if (r.code !== 0) throw new Error((r.stderr || r.stdout || `exit ${r.code}`).trim())
@@ -159,7 +173,7 @@ export function remoteHere() {
 /** A Claude chat beside the server's ssh terminal (same tab, to the right). It runs on this computer in a
  *  folder of its own per server, so it loads no project's rules; the authorization hook gives it the server. */
 export async function chatRemote() {
-  const r = remote()
+  const r = current()
   if (!r) return
   if (remoteAuth()?.host !== r.host) await authorizeRemote()
   const dir = `${home()}/.local/share/herdr-deck/servers/${r.machine}`
