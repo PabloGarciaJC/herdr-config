@@ -10,7 +10,7 @@ import {
   antigravityLogin, antigravityHeartbeat, antigravitySetupState, enableAntigravityStatusLine, accounts, pump, rev,
 } from './data.js'
 import { pickAgent } from './nav.js'
-import { remote, remoteAuth, authorizeRemote, revokeRemote, disconnectRemote, chatRemote } from './remote.js'
+import { remote, remoteAuth, disconnectRemote, chatRemote } from './remote.js'
 import { spaceMark } from './tabs.js'
 import { ContinueCard, handoffOf } from './continue.js'
 import { ConversationsCard } from './conversations.js'
@@ -80,13 +80,10 @@ export class Agent {
         .child(div().font_family(MONO).text_size(11).text_color(on ? t.accent : t.dim).child(on ? tr('Claude authorized') : tr('Claude not authorized'))))
       .when(Boolean(rm.cwd), (el) => el.child(div().font_family(MONO).text_size(11).text_color(t.muted).child(rm.cwd)))
       .child(div().font_family(MONO).text_size(11).line_height('16px').text_color(t.muted).child(on
-        ? tr('Claude sessions on this computer may run commands on {host} over ssh with your key. They ask before any change there. Revoked when this ssh ends.', { host: rm.host })
-        : tr('Let the Claude sessions on this computer work on {host} over ssh, with your key. They will ask before any change there.', { host: rm.host })))
+        ? tr('Claude sessions on this computer may run commands on {host} over ssh with your key. They ask before any change there. Disconnect, or the end of this ssh, takes it back.', { host: rm.host })
+        : tr('Chat with Claude lets the Claude sessions on this computer work on {host} over ssh, with your key. They ask before any change there.', { host: rm.host })))
       .child(h_flex().gap(8)
         .child(btn('a-ssh-chat', tr('Chat with Claude'), act(chatRemote), t.accent))
-        .child(on
-          ? btn('a-ssh-revoke', tr('Revoke'), act(revokeRemote), t.blocked)
-          : btn('a-ssh-auth', tr('Authorize Claude on {host}', { host: rm.host }), act(authorizeRemote), t.muted))
         .child(btn('a-ssh-disconnect', tr('Disconnect'), (cx) => { disconnectRemote(); cx.notify() }, t.muted)))
   }
 
