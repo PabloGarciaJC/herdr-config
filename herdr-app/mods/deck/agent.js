@@ -86,7 +86,7 @@ export class Agent {
         .child(on
           ? btn('a-ssh-revoke', tr('Revoke'), act(revokeRemote), t.blocked)
           : btn('a-ssh-auth', tr('Authorize Claude on {host}', { host: rm.host }), act(authorizeRemote), t.accent))
-        .child(btn('a-ssh-disconnect', tr('Disconnect'), (cx) => { disconnectRemote(); cx.notify() }, t.line2)))
+        .child(btn('a-ssh-disconnect', tr('Disconnect'), (cx) => { disconnectRemote(); cx.notify() }, t.muted)))
   }
 
   constructor(cx) {
