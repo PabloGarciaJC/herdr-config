@@ -177,6 +177,8 @@ function statBar(t, add, del) {
     .child(h_flex().gap(1).children([0, 1, 2, 3, 4].map((i) => div().size(6).rounded(1).bg(!total ? t.line2 : i < a ? t.add : t.del))))
 }
 
+const COMMIT_FILES = 300 // files listed per commit
+
 export class Git {
   constructor(cx) {
     this.view = load('git.view', 'changes')
@@ -372,10 +374,16 @@ export class Git {
         if (!st) continue
         if (st[0] === 'R' || st[0] === 'C') { status.set(tok[i + 2], st[0]); i += 2 } else { status.set(tok[i + 1], st[0]); i++ }
       }
+      // A shallow clone's first commit lists the whole tree (vendor included): drawing thousands of rows
+      // takes longer than herdr allows a render, so only the first COMMIT_FILES are listed.
+      const files = parseNumstatZ(num.stdout).map((f) => ({ ...f, st: status.get(f.path) ?? 'M' }))
       this.detail = {
+        total: files.length,
+        add: files.reduce((n, f) => n + (f.add ?? 0), 0),
+        del: files.reduce((n, f) => n + (f.del ?? 0), 0),
         hash: h, parents: parents ? parents.split(' ') : [], author, email, time: Number(at) * 1000,
         refs: refs ? refs.split(', ').filter(Boolean) : [], message: (message ?? '').trim(),
-        files: parseNumstatZ(num.stdout).map((f) => ({ ...f, st: status.get(f.path) ?? 'M' })),
+        files: files.slice(0, COMMIT_FILES),
       }
       cx.notify()
     })
@@ -744,8 +752,8 @@ export class Git {
     if (!d) return div().p(16).child(mono(t, tr('Loading commit…'), 12))
     const [subject, ...rest] = d.message.split('\n')
     const body = rest.join('\n').trim()
-    const add = d.files.reduce((n, f) => n + (f.add ?? 0), 0)
-    const del = d.files.reduce((n, f) => n + (f.del ?? 0), 0)
+    const add = d.add
+    const del = d.del
     const kv = (k, v) => h_flex().gap(10).items_center().child(div().w(66).flex_none().text_color(t.dim).child(k)).child(v)
     // Each newly opened commit starts with every folder expanded; ⊟ collapses them all.
     if (this.foldedFor !== d.hash) {
@@ -765,7 +773,7 @@ export class Git {
             kv(tr('author'), div().truncate().child(`${d.author} <${d.email}>`)),
             kv(tr('date'), div().child(`${new Date(d.time).toISOString().replace('T', ' ').slice(0, 16)} · ${tr('{time} ago', { time: ago(d.time) })}`)),
             kv(tr('parents'), h_flex().gap(8).children(d.parents.map((p) => div().id(`g-p-${p}`).text_color(t.accent).cursor_pointer().on_click((_e, cx) => this.pickCommit(cx, p)).child(p.slice(0, 7))))),
-            kv(tr('changes'), div().child(`${tr('{n} files', { n: d.files.length })} · +${add} −${del}`)),
+            kv(tr('changes'), div().child(`${tr('{n} files', { n: d.total })} · +${add} −${del}`)),
           ])))
       .child(div().id('g-split-head').h(5).flex_none().cursor_row_resize().border_t(1).border_color(t.border).hover((st) => st.border_color(t.accent))
         .on_mouse_down('left', (e, cx) => { cx.stop_propagation(); this.drag = { kind: 'head', y: e.position.y, h: this.headH } }))
@@ -783,7 +791,9 @@ export class Git {
             .child(allShut ? '⊞' : '⊟')
         })()))
       .child(v_flex().id('g-dfiles').flex_1().min_h(0).pr(12).overflow_y_scrollbar()
-        .children(this.fileList(t, d.files, 'commit', cx, { sha: d.hash })))
+        .children(this.fileList(t, d.files, 'commit', cx, { sha: d.hash }))
+        .when(d.total > d.files.length, (el) => el.child(div().px(12).py(8).font_family(MONO).text_size(11).text_color(t.dim)
+          .child(tr('{n} more files not listed', { n: d.total - d.files.length })))))
   }
 
   render(cx) {
