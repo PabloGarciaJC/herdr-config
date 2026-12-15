@@ -903,10 +903,10 @@ export class Files {
           return [...(sepBefore(shown, i) ? [div().flex_none().text_color(t.dim).child('/')] : []), crumb]
         })))
     // The bar gets its own strip under the path, so it never covers the text.
-    const crumbsBox = this.editing ? crumbs : v_flex().relative().flex_1().min_w(0).h(36)
+    const crumbsBox = this.editing ? crumbs : v_flex().relative().flex_1().min_w(0).h(40).justify_center()
       .child(crumbs)
-      .child(div().absolute().left_0().right_0().bottom_0().h(6)
-        .child(Scrollbar.horizontal('crumbs').absolute().inset_0().mode('always')))
+      .when(measure(shown) + 8 > (this.crumbsW ?? Infinity), (el) => el.child(div().absolute().left_0().right_0().bottom_0().h(10)
+        .child(Scrollbar.horizontal('crumbs').viewport_from_layout().absolute().inset_0().mode('always'))))
     return h_flex().h(40).flex_none().px(8).gap(4).items_center().border_b(1).border_color(t.border)
       .child(iconButton(t, 'f-up', 'up', tr('Parent folder'), (_e, cx) => this.root && this.root !== '/' && this.goRoot(parentDir(this.root), cx)))
       .child(crumbsBox)
