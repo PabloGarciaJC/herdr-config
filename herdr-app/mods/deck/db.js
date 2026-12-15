@@ -4,9 +4,10 @@
 // `docker exec`, with the root password read inside the container, so no credential is stored here.
 import { div, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
-import { exec, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
+import { exec, hc, focused, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
 import { activePanel, findNode } from './nav.js'
+import { sshHost, shellQuote } from './lib/sshhost.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
 
 const SYSTEM_SCHEMAS = "'mysql','sys','performance_schema','information_schema'"
@@ -116,6 +117,11 @@ const columnsSql = (db) => `SELECT table_name, column_name FROM information_sche
 
 // The SQL travels as an argument (never spliced into the shell text), and the session is read-only.
 const MYSQL_SH = 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -B --default-character-set=utf8mb4 -D "$0" -e "$1" 2>&1 | head -n '
+
+// On a server (the focused terminal runs `ssh <host>`): the same query through ssh. The login comes from
+// the server's own ~/.my.cnf, so no database password is stored here; the session is read-only too.
+const serverMysql = (db, sql, cap) => `mysql -B --default-character-set=utf8mb4 -D ${shellQuote(db)} -e ${shellQuote(sql)} 2>&1 | head -n ${cap}`
+const SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10']
 
 const DUMP_SH = [
   'mkdir -p "$HOME/db-dumps"',
@@ -235,6 +241,8 @@ export class Db {
     this.all = [] // every MySQL/MariaDB container, running or not: { name, project, dir, running }
     this.seenSel = 0
     this.machine = null // where `docker` runs: null = this computer
+    this.server = null // ssh host of the focused terminal: its MySQL replaces the containers (read-only)
+    this.fgBusy = false
     this.seenMach = 0
     this.heights = load('db.heights', {}) // fixed height per table once dragged from its corner grip; missing = automatic (up to its max)
     const oldH = load('db.tableH', null) // the first version kept only the rows table's height
@@ -281,16 +289,61 @@ export class Db {
     cx.timer.every(30_000, (cx) => {
       if (win()?.visible !== false && activePanel() === 'db') this.refresh(cx)
     })
+    cx.timer.every(3_000, (cx) => {
+      if (win()?.visible !== false && activePanel() === 'db') this.followTerminal(cx)
+    })
   }
 
   close() {}
 
   /** A query on the chosen container, as a parsed table. Rejects with the error text. */
   async query(db, sql, cap = MAX_ROWS + 1) {
+    if (this.server) return this.serverQuery(db, sql, cap)
     const r = await exec('docker', ['exec', '-i', this.container, 'sh', '-c', MYSQL_SH + cap, db, `SET SESSION TRANSACTION READ ONLY; ${sql}`], { timeout: 30_000, on: this.machine })
     const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
     if (t.error) throw new Error(t.error)
     return t
+  }
+
+  /** The query on the server of the focused terminal, through ssh. */
+  async serverQuery(db, sql, cap) {
+    const r = await exec('ssh', [...SSH_OPTS, this.server, serverMysql(db, `SET SESSION TRANSACTION READ ONLY; ${sql}`, cap)], { timeout: 30_000 })
+    if (r.code === 255) throw new Error(tr('ssh {host}: {error}', { host: this.server, error: (r.stderr ?? '').trim() || tr('cannot connect') }))
+    const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
+    if (t.error) throw new Error(/Access denied|command not found/i.test(t.error) ? `${t.error}  ·  ${tr('Put the database login in ~/.my.cnf on the server.')}` : t.error)
+    return t
+  }
+
+  /** The DB page follows the focused terminal: `ssh <host>` there shows that server's MySQL. */
+  followTerminal(cx) {
+    const addr = focused()?.terminal ?? null
+    if (!addr) return
+    if (this.fgBusy) return
+    this.fgBusy = true
+    cx.spawn(async (cx) => {
+      try {
+        const r = await hc(['get', addr, '--json'])
+        this.useServer(cx, sshHost(JSON.parse(r.stdout).foreground?.argv))
+      } catch {
+        // keep showing what it shows
+      } finally {
+        this.fgBusy = false
+      }
+    })
+  }
+
+  useServer(cx, host) {
+    host = host || null
+    if (host === this.server) return
+    this.server = host
+    this.containers = null
+    this.all = []
+    this.container = null
+    this.dbs = null
+    this.msg = null
+    this.closeDb()
+    this.refresh(cx)
+    cx.notify()
   }
 
   refresh(cx) {
@@ -298,9 +351,13 @@ export class Db {
     this.busy = 'refresh'
     cx.spawn(async (cx) => {
       try {
-        const ps = await exec('docker', ['ps', '-a', '--format', PS_FORMAT], { timeout: 8_000, on: this.machine })
-        this.all = ps.stdout.split('\n').map((l) => l.trim().split('|')).filter((f) => f[0] && /mysql|mariadb/i.test(f[0]))
-          .map(([name, project, dir, state]) => ({ name, project, dir, running: state === 'running' }))
+        if (this.server) {
+          this.all = [{ name: this.server, project: 'ssh', dir: null, running: true }]
+        } else {
+          const ps = await exec('docker', ['ps', '-a', '--format', PS_FORMAT], { timeout: 8_000, on: this.machine })
+          this.all = ps.stdout.split('\n').map((l) => l.trim().split('|')).filter((f) => f[0] && /mysql|mariadb/i.test(f[0]))
+            .map(([name, project, dir, state]) => ({ name, project, dir, running: state === 'running' }))
+        }
         this.containers = this.all.filter((c) => c.running).map((c) => c.name)
         if (!this.containers.includes(this.container)) this.container = this.containers[0] ?? null
         if (this.container) {
@@ -572,6 +629,7 @@ export class Db {
 
   dump(cx, name, table = null) {
     if (this.busy) return
+    if (this.server) { this.msg = tr('Exports are for this computer only.'); cx.notify(); return }
     this.busy = 'dump'
     this.msg = tr('Exporting {db}…', { db: table ? `${name}.${table}` : name })
     cx.notify()
@@ -624,6 +682,7 @@ export class Db {
 
   /** A write on `db`: resolves with the rows it changed, rejects with MySQL's error. */
   async write(db, sql) {
+    if (this.server) throw new Error(tr('A server is read-only here.'))
     const r = await exec('docker', ['exec', '-i', this.container, 'sh', '-c', WRITE_SH, db, `${String(sql).replace(/;+\s*$/, '')}; SELECT ROW_COUNT() AS affected`], { timeout: 60_000, on: this.machine })
     const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
     if (t.error) throw new Error(t.error)
@@ -1122,6 +1181,7 @@ export class Db {
   exportCsv(cx) {
     const shown = this.shownSql()
     if (!shown || this.busy) return
+    if (this.server) { this.msg = tr('Exports are for this computer only.'); cx.notify(); return }
     this.busy = 'csv'
     this.msg = tr('Exporting…')
     cx.notify()
@@ -1353,8 +1413,10 @@ export class Db {
         .when(machines().some((m) => m.name !== null), (el) => el
           .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Machine')))
           .child(button(t, 'db-machine', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { on: true })))
-        .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Worktree')))
-        .child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many }))
+        .child(div().font_family(MONO).text_size(11).text_color(this.server ? t.warn : t.muted).child(this.server ? tr('Server') : tr('Worktree')))
+        .child(this.server
+          ? div().px(8).py(2).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(`ssh ${this.server}  ·  ${tr('read-only')}`)
+          : button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many }))
         .child(div().flex_1())
         .child(iconButton(t, 'db-zoom', this.zoomed ? 'min' : 'max', this.zoomed ? tr('Unzoom') : tr('Zoom'), (_e, cx) => this.toggleZoom(cx), { on: this.zoomed, size: 24, glyph: 14 }))
         .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
