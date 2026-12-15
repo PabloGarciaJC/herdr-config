@@ -152,6 +152,21 @@ export function disconnectRemote() {
   if (remoteAuth()) revokeRemote().catch(() => {})
 }
 
+/** The host of an ssh terminal in the shown tab that was disconnected with Disconnect, else null. */
+export function disconnectedHere() {
+  const d = shared(DISMISS_KEY)
+  if (!d) return null
+  const [terminal, host] = d.split('|')
+  return host && inShownTab({ terminal }) ? host : null
+}
+
+/** Undo Disconnect: connect that ssh terminal's server again now. */
+export function reconnectRemote() {
+  setShared(DISMISS_KEY, null)
+  setShared(TICK_KEY, 0)
+  pollRemote()
+}
+
 /** The person agreed: make the server a herdr machine (copies hc to their home there), so Files and Git reach it. */
 export async function enableRemote() {
   const cur = current()
