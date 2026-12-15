@@ -9,7 +9,7 @@ fonts and the Windows desktop shortcut.
 Needs: herdr-app in `~/.local/bin/herdr-app`, Claude Code, `jq`, `rsync`.
 
 ```sh
-git clone <this repo> ~/herdr-config
+git clone https://github.com/PabloGarciaJC/herdr-config.git ~/herdr-config
 ~/herdr-config/install.sh            # add --playwright for the Playwright MCP, --no-shortcut to skip the .lnk
 ```
 
