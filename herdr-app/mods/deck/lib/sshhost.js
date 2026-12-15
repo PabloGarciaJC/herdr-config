@@ -24,3 +24,16 @@ export function sshHost(argv) {
 
 /** A word for a POSIX shell: single-quoted, with its own single quotes escaped. */
 export const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+
+/** The [client] section of a ~/.my.cnf, or { error } when a value can't go in one. */
+export function myCnf({ user, password, host }) {
+  user = String(user ?? '').trim()
+  host = String(host ?? '').trim() || 'localhost'
+  password = String(password ?? '')
+  if (!user) return { error: 'The user is missing.' }
+  if (/[\r\n]/.test(user + host + password)) return { error: 'Values cannot have line breaks.' }
+  if (/\s/.test(user) || /\s/.test(host)) return { error: 'The user and the host cannot have spaces.' }
+  // Quoted, so # ; = and spaces in the password stay part of it.
+  const quoted = password.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  return { text: `[client]\nuser=${user}\npassword="${quoted}"\nhost=${host}\n` }
+}

@@ -4,10 +4,10 @@
 // `docker exec`, with the root password read inside the container, so no credential is stored here.
 import { div, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
-import { exec, hc, focused, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
+import { exec, hc, focused, home, writeTextFile, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
 import { activePanel, findNode } from './nav.js'
-import { sshHost, shellQuote } from './lib/sshhost.js'
+import { sshHost, shellQuote, myCnf } from './lib/sshhost.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
 
 const SYSTEM_SCHEMAS = "'mysql','sys','performance_schema','information_schema'"
@@ -122,6 +122,8 @@ const MYSQL_SH = 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -B --default-cha
 // the server's own ~/.my.cnf, so no database password is stored here; the session is read-only too.
 const serverMysql = (db, sql, cap) => `mysql -B --default-character-set=utf8mb4 -D ${shellQuote(db)} -e ${shellQuote(sql)} 2>&1 | head -n ${cap}`
 const SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10']
+// Runs on the server with the new ~/.my.cnf on stdin: keeps the old one as ~/.my.cnf.bak, only the user can read it.
+const SAVE_CNF_SH = 'umask 077; [ -f ~/.my.cnf ] && cp -p ~/.my.cnf ~/.my.cnf.bak; cat > ~/.my.cnf.new && mv -f ~/.my.cnf.new ~/.my.cnf && chmod 600 ~/.my.cnf'
 
 const DUMP_SH = [
   'mkdir -p "$HOME/db-dumps"',
@@ -243,6 +245,14 @@ export class Db {
     this.machine = null // where `docker` runs: null = this computer
     this.server = null // ssh host of the focused terminal: its MySQL replaces the containers (read-only)
     this.fgBusy = false
+    this.loginNeeded = false // the server's MySQL refused us: show the login form
+    this.loginOpen = false // the form opened from the header to change the login
+    this.loginBusy = false
+    this.loginError = null
+    this.loginUser = new Field('u123456789_user')
+    this.loginPass = new Field('Password').on('submit', (_e, cx) => this.saveServerLogin(cx))
+    this.loginHost = new Field('localhost')
+    this.maskedState = null
     this.seenMach = 0
     this.heights = load('db.heights', {}) // fixed height per table once dragged from its corner grip; missing = automatic (up to its max)
     const oldH = load('db.tableH', null) // the first version kept only the rows table's height
@@ -310,6 +320,7 @@ export class Db {
     const r = await exec('ssh', [...SSH_OPTS, this.server, serverMysql(db, `SET SESSION TRANSACTION READ ONLY; ${sql}`, cap)], { timeout: 30_000 })
     if (r.code === 255) throw new Error(tr('ssh {host}: {error}', { host: this.server, error: (r.stderr ?? '').trim() || tr('cannot connect') }))
     const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
+    if (t.error && /Access denied/i.test(t.error)) this.loginNeeded = true
     if (t.error) throw new Error(/Access denied|command not found/i.test(t.error) ? `${t.error}  ·  ${tr('Put the database login in ~/.my.cnf on the server.')}` : t.error)
     return t
   }
@@ -336,6 +347,9 @@ export class Db {
     host = host || null
     if (host === this.server) return
     this.server = host
+    this.loginNeeded = false
+    this.loginOpen = false
+    this.loginError = null
     this.containers = null
     this.all = []
     this.container = null
@@ -344,6 +358,63 @@ export class Db {
     this.closeDb()
     this.refresh(cx)
     cx.notify()
+  }
+
+  /** Writes the login form to ~/.my.cnf on the server. The password goes through ssh's stdin, never its command line:
+   *  a temporary file in a private folder here, removed right after. */
+  saveServerLogin(cx) {
+    const host = this.server
+    if (!host || this.loginBusy) return
+    const cnf = myCnf({ user: this.loginUser.value(), password: this.loginPass.value(), host: this.loginHost.value() })
+    if (cnf.error) { this.loginError = tr(cnf.error); cx.notify(); return }
+    this.loginBusy = true
+    this.loginError = null
+    cx.notify()
+    cx.spawn(async (cx) => {
+      const dir = `${home()}/.cache/herdr-deck`
+      const file = `${dir}/mycnf-${Date.now()}`
+      try {
+        await exec('mkdir', ['-p', '-m', '700', dir])
+        await exec('chmod', ['700', dir])
+        await writeTextFile(file, cnf.text, null)
+        const r = await exec('bash', ['-c', 'ssh "$@" < "$0"; c=$?; rm -f "$0"; exit $c', file, ...SSH_OPTS, host, SAVE_CNF_SH], { timeout: 30_000 })
+        if (r.code !== 0) throw new Error((r.stderr ?? '').trim() || `exit ${r.code}`)
+        this.loginNeeded = false
+        this.loginOpen = false
+        this.loginPass.set_value('')
+        this.msg = tr('Saved ~/.my.cnf on {host}.', { host })
+        this.keepMsg = true
+        this.dbs = null
+        this.refresh(cx)
+      } catch (e) {
+        this.loginError = String(e?.message ?? e)
+        exec('rm', ['-f', file]).catch(() => {})
+      } finally {
+        this.loginBusy = false
+        cx.notify()
+      }
+    })
+  }
+
+  /** «Server · ssh host · read-only», and the button that opens the login form. */
+  serverChip(t) {
+    return h_flex().gap(8).items_center()
+      .child(div().font_family(MONO).text_size(11).text_color(t.warn).child(tr('Server')))
+      .child(div().px(8).py(2).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(`ssh ${this.server}  ·  ${tr('read-only')}`))
+      .when(!this.loginNeeded, (el) => el.child(button(t, 'db-server-login', tr('Login'), (cx) => { this.loginOpen = !this.loginOpen; this.loginError = null; cx.notify() }, { on: this.loginOpen })))
+  }
+
+  serverLoginCard(t) {
+    const row = (name, field) => v_flex().gap(4).child(div().font_family(MONO).text_size(11).text_color(t.muted).child(name)).child(inputBox(t, field))
+    return card(t, '00', tr('Database login on {host}', { host: this.server }), null, v_flex().gap(10)
+      .child(note(t, tr('Saved on the server in ~/.my.cnf, readable only by your user. Nothing is stored on this computer.')))
+      .child(row(tr('User'), this.loginUser))
+      .child(row(tr('Password'), this.loginPass))
+      .child(row(tr('Host'), this.loginHost))
+      .when(Boolean(this.loginError), (el) => el.child(div().font_family(MONO).text_size(11).text_color(t.blocked).child(this.loginError)))
+      .child(h_flex().gap(8).child(div().flex_1())
+        .when(!this.loginNeeded, (el) => el.child(button(t, 'db-login-cancel', tr('Cancel'), (cx) => { this.loginOpen = false; cx.notify() })))
+        .child(button(t, 'db-login-save', this.loginBusy ? tr('Saving…') : tr('Save and connect'), (cx) => this.saveServerLogin(cx), { on: true, disabled: this.loginBusy }))))
   }
 
   refresh(cx) {
@@ -1382,6 +1453,10 @@ export class Db {
     this.dbFilter.sync(cx)
     this.historyFilter.sync(cx)
     this.rowFilter.sync(cx)
+    this.loginUser.sync(cx)
+    this.loginPass.sync(cx)
+    this.loginHost.sync(cx)
+    if (this.loginPass.state() !== this.maskedState) { this.maskedState = this.loginPass.state(); this.maskedState.set_masked(true) }
     const t = palette()
     if (this.containers === null && !checking() && !this.busy) this.refresh(cx)
     const sel = shared(DB_SEL)
@@ -1403,8 +1478,13 @@ export class Db {
       header = machineBar()
       body.push(note(t, this.machine ? tr('No MySQL or MariaDB container is running on {machine} (or docker is not available there).', { machine: this.machine }) : tr('No MySQL or MariaDB container is running.')))
     } else if (!this.dbs) {
-      header = machineBar()
-      body.push(note(t, this.msg ?? tr('Reading the databases…')))
+      header = this.server ? h_flex().flex_none().px(12).pt(12).child(this.serverChip(t)) : machineBar()
+      if (this.server && (this.loginNeeded || this.loginOpen)) {
+        if (this.msg) body.push(note(t, this.msg))
+        body.push(this.serverLoginCard(t))
+      } else {
+        body.push(note(t, this.msg ?? tr('Reading the databases…')))
+      }
     } else {
       const many = this.all.length > 1
       const info = this.all.find((c) => c.name === this.container)
@@ -1413,15 +1493,16 @@ export class Db {
         .when(machines().some((m) => m.name !== null), (el) => el
           .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Machine')))
           .child(button(t, 'db-machine', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { on: true })))
-        .child(div().font_family(MONO).text_size(11).text_color(this.server ? t.warn : t.muted).child(this.server ? tr('Server') : tr('Worktree')))
         .child(this.server
-          ? div().px(8).py(2).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(`ssh ${this.server}  ·  ${tr('read-only')}`)
-          : button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many }))
+          ? this.serverChip(t)
+          : div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Worktree')))
+        .when(!this.server, (el) => el.child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many })))
         .child(div().flex_1())
         .child(iconButton(t, 'db-zoom', this.zoomed ? 'min' : 'max', this.zoomed ? tr('Unzoom') : tr('Zoom'), (_e, cx) => this.toggleZoom(cx), { on: this.zoomed, size: 24, glyph: 14 }))
         .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
       if (this.editMode) header = header.child(div().px(10).py(6).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(tr('Editing is on: changes are written to the database.')))
       if (this.prompt?.scope === 'top') body.push(this.promptCard(t))
+      if (this.server && this.loginOpen) body.push(this.serverLoginCard(t))
 
       const wide = (this.width ?? 0) >= WIDE_PX // side by side: both lists get the same fixed height
       const dq = this.dbFilter.value().trim()
