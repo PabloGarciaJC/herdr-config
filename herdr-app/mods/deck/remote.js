@@ -9,7 +9,6 @@ import { sshHost, machineName, SESSIONS_SH, pickSession } from './lib/sshhost.js
 
 export const REMOTE_KEY = 'deck.remote'
 const TICK_KEY = 'deck.remote.tick' // several Deck parts poll; one run every few seconds is enough
-const DISMISS_KEY = 'deck.remote.dismissed' // `${terminal}|${host}` after Disconnect
 const POLL_MS = 2_500
 const AUTH_KEY = 'deck.remote.auth' // { host, cwd, since } while the person lets Claude work on that server
 // Read by ~/.claude/hooks/herdr-ssh-auth.sh, which tells every Claude session on this computer.
@@ -107,17 +106,10 @@ async function stepRemote() {
   const addr = focused()?.terminal ?? null
   const f = await foreground(addr).catch(() => null)
   const here = sshHost(f?.argv)
-  let dismissed = shared(DISMISS_KEY) ?? null
-  // Disconnect holds while its terminal's tab is shown; leaving that tab (or its ssh ending) forgets it.
-  if (dismissed) {
-    const [dTerm, dHost] = dismissed.split('|')
-    const g = await foreground(dTerm).catch(() => null)
-    if (!inShownTab({ terminal: dTerm }) || sshHost(g?.argv) !== dHost) { dismissed = null; setShared(DISMISS_KEY, null) }
-  }
   let terminal = null
   let host = null
   let pid = null
-  if (here && dismissed !== `${addr}|${here}`) {
+  if (here) {
     terminal = addr; host = here; pid = f.pid
   } else if (cur?.terminal && cur.terminal !== addr) {
     const g = await foreground(cur.terminal).catch(() => null) // a gone terminal counts as ended
@@ -147,29 +139,6 @@ async function stepRemote() {
   }
   const next = { host, machine, enabled, terminal, cwd }
   if (JSON.stringify(next) !== JSON.stringify(cur)) setShared(REMOTE_KEY, next)
-}
-
-/** Back to this computer until an ssh terminal is focused again (this one only after looking elsewhere). */
-export function disconnectRemote() {
-  const cur = current()
-  if (cur) setShared(DISMISS_KEY, `${cur.terminal}|${cur.host}`)
-  setShared(REMOTE_KEY, null)
-  if (remoteAuth()) revokeRemote().catch(() => {})
-}
-
-/** The host of an ssh terminal in the shown tab that was disconnected with Disconnect, else null. */
-export function disconnectedHere() {
-  const d = shared(DISMISS_KEY)
-  if (!d) return null
-  const [terminal, host] = d.split('|')
-  return host && inShownTab({ terminal }) ? host : null
-}
-
-/** Undo Disconnect: connect that ssh terminal's server again now. */
-export function reconnectRemote() {
-  setShared(DISMISS_KEY, null)
-  setShared(TICK_KEY, 0)
-  pollRemote()
 }
 
 /** The person agreed: make the server a herdr machine (copies hc to their home there), so Files and Git reach it. */

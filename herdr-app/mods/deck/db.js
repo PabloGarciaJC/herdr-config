@@ -8,7 +8,7 @@ import { exec, hc, focused, home, writeTextFile, checking, layout, layoutOptions
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
 import { activePanel, findNode } from './nav.js'
 import { shellQuote, myCnf } from './lib/sshhost.js'
-import { remote, pollRemote, disconnectRemote, sshOpts, disconnectedHere, reconnectRemote } from './remote.js'
+import { remote, pollRemote, sshOpts } from './remote.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
 
 const SYSTEM_SCHEMAS = "'mysql','sys','performance_schema','information_schema'"
@@ -333,12 +333,6 @@ export class Db {
     if (host !== this.server) this.useServer(cx, host)
   }
 
-  /** The Disconnect button: back to this computer, for every panel. */
-  disconnectServer(cx) {
-    disconnectRemote()
-    this.useServer(cx, null)
-  }
-
   useServer(cx, host) {
     host = host || null
     if (host === this.server) return
@@ -398,7 +392,6 @@ export class Db {
       .child(div().font_family(MONO).text_size(11).text_color(t.warn).child(tr('Server')))
       .child(div().px(8).py(2).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(`ssh ${this.server}  ·  ${tr('read-only')}`))
       .when(!this.loginNeeded, (el) => el.child(button(t, 'db-server-login', tr('Login'), (cx) => { this.loginOpen = !this.loginOpen; this.loginError = null; cx.notify() }, { on: this.loginOpen })))
-      .child(button(t, 'db-server-disconnect', tr('Disconnect'), (cx) => this.disconnectServer(cx), { danger: true }))
   }
 
   serverLoginCard(t) {
@@ -1473,11 +1466,6 @@ export class Db {
     if (mach && mach.at !== this.seenMach) { this.seenMach = mach.at; this.useMachine(cx, mach.machine ?? null) }
     const body = []
     let header = null
-    // This tab's ssh terminal was disconnected with Disconnect: offer to connect it again.
-    const back = this.server ? null : disconnectedHere()
-    if (back) body.push(h_flex().flex_none().gap(8).items_center().px(10).py(8).rounded(8).border_1().border_color(t.warn)
-      .child(div().flex_1().font_family(MONO).text_size(11).text_color(t.warn).child(tr('ssh {host} is disconnected from Deck.', { host: back })))
-      .child(button(t, 'db-reconnect', tr('Connect {host}', { host: back }), () => reconnectRemote(), { on: true })))
 
     // Without databases to show there is no header, but the machine chip stays so one can go back to this computer.
     const machineBar = () => (machines().some((m) => m.name !== null)
