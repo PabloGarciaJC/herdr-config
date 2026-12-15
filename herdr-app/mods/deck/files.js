@@ -875,7 +875,7 @@ export class Files {
       ? div().flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(6).border_1().border_color(t.accent).bg(t.panel2)
         .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
         .child(Input.new(this.pathInput.state()).h_full().font_family(MONO).text_size(11.5).text_color(t.foreground))
-      : h_flex().id('crumbs').flex_1().min_w(0).h(28).px(4).gap(2).items_center().rounded(6).overflow_x_scrollbar()
+      : h_flex().id('crumbs').flex_1().min_w(0).h(28).px(4).items_center().rounded(6).overflow_x_scrollbar()
         .font_family(MONO).text_size(11.5).text_color(t.muted).cursor_text().hover((s) => s.bg(t.panel2))
         .tooltip(`${tildify(root, homeDir)}\n${tr('Click to type a path')}`)
         .on_size_change((size, cx) => {
@@ -890,6 +890,8 @@ export class Files {
           cx.notify()
         })
         .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); if (this.root) this.rootMenu() })
+        // The crumbs sit in one row that keeps its full width, so a long path overflows and scrolls sideways.
+        .child(h_flex().flex_none().gap(2).items_center()
         .when(Boolean(this.on), (el) => el.child(machineTag(t, this.on).mr(4)))
         .children(shown.flatMap((c, i) => {
           const last = i === shown.length - 1
@@ -898,7 +900,7 @@ export class Files {
             : this.crumb(t, 'crumb-more', '…', false, false, () => this.openMenu(hidden.map((h) => ({ label: h.text, icon: 'folder', do: { shared: 'deck.files.cmd', value: { op: 'root', path: h.path } } }))))
               .tooltip(hidden.map((h) => h.text).join('/'))
           return [...(sepBefore(shown, i) ? [div().flex_none().text_color(t.dim).child('/')] : []), crumb]
-        }))
+        })))
     return h_flex().h(40).flex_none().px(8).gap(4).items_center().border_b(1).border_color(t.border)
       .child(iconButton(t, 'f-up', 'up', tr('Parent folder'), (_e, cx) => this.root && this.root !== '/' && this.goRoot(parentDir(this.root), cx)))
       .child(crumbs)
