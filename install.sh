@@ -29,6 +29,16 @@ cfg="$HOME/.claude/settings.json"
 cp -p "$cfg" "$backup/claude-settings.json" 2>/dev/null || true
 tmp=$(mktemp)
 jq --arg cmd "$HOME/.claude/deck-statusline.sh" '.statusLine = {type: "command", command: $cmd}' "$cfg" > "$tmp" && mv "$tmp" "$cfg"
+# Hook that lets herdr resume the Claude session after a restart (added once).
+chmod +x "$HOME/.claude/hooks/herdr-resume.sh"
+hook="$HOME/.claude/hooks/herdr-resume.sh"
+if ! grep -q 'herdr-resume.sh' "$cfg"; then
+  tmp=$(mktemp)
+  jq --arg c "$hook" '
+    .hooks.SessionStart = ((.hooks.SessionStart // []) + [{hooks: [{type: "command", command: $c, timeout: 10}]}])
+    | .hooks.SessionEnd = ((.hooks.SessionEnd // []) + [{hooks: [{type: "command", command: $c, timeout: 10}]}])
+  ' "$cfg" > "$tmp" && mv "$tmp" "$cfg"
+fi
 
 echo "3/6 Fonts (Noto Sans Symbols for ⏵ and ⎿)"
 fc-cache -f >/dev/null 2>&1 || true
@@ -36,6 +46,7 @@ fc-cache -f >/dev/null 2>&1 || true
 echo "4/6 CLAUDE_CODE_TMPDIR in ~/.bashrc"
 grep -q 'CLAUDE_CODE_TMPDIR' "$HOME/.bashrc" 2>/dev/null || echo 'export CLAUDE_CODE_TMPDIR="$HOME/.claude-tmp"' >> "$HOME/.bashrc"
 mkdir -p "$HOME/.claude-tmp"
+grep -q 'HERDR_CLAUDE_RESUMED' "$HOME/.bashrc" 2>/dev/null || { echo; cat claude/bashrc-herdr-resume.sh; } >> "$HOME/.bashrc"
 
 if [ "$shortcut" = 1 ] && command -v powershell.exe >/dev/null; then
   echo "5/6 Windows desktop shortcut «herdr»"
