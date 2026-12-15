@@ -843,7 +843,7 @@ export class Git {
           .tooltip(tr('ahead {ahead}, behind {behind}', { ahead: i.ahead, behind: i.behind })).child(`↑${i.ahead} ↓${i.behind}`)))
         .when(Boolean(this.on), (el) => el.child(machineTag(t, this.on)))
         // A long folder (a server path) scrolls sideways instead of being cut.
-        .child(div().id('g-root').flex_1().min_w(0).overflow_x_scrollbar()
+        .child(h_flex().id('g-root').flex_1().min_w(0).h_full().items_center().overflow_x_scrollbar()
           .child(div().whitespace_nowrap().font_family(MONO).text_size(11).text_color(t.dim).child(i.root)))
         .child(iconButton(t, 'g-refresh', 'refresh', tr('Refresh'), (_e, cx) => this.reload(cx))))
       .child(h_flex().h(40).flex_none().px(8).gap(2).items_center().border_b(1).border_color(t.border)
