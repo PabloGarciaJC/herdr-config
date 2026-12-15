@@ -1320,7 +1320,7 @@ export class Db {
         : s.error ? this.errorLine(t, s.error)
           : v_flex().gap(10)
             .child(this.gridBox(t, 'db-struct-cols', s.columns.cols, this.colEdit && !this.colEdit.orig ? [...s.columns.rows, s.columns.cols.map(() => '')] : s.columns.rows,
-              { maxH: 320, wrap: this.wrap, actions: this.colActions(t), onRow: (cx, ri) => this.startColEdit(cx, ri), edit: this.colEditView(t) }))
+              { maxH: 320, wrap: this.wrap, actions: this.colEdit && !this.server ? this.colActions(t) : null, onRow: this.server ? null : (cx, ri) => this.startColEdit(cx, ri), edit: this.colEditView(t) }))
             .child(label(t, tr('Indexes')))
             .child(this.gridBox(t, 'db-struct-idx', s.indexes.cols, s.indexes.rows, { maxH: 200, wrap: this.wrap }))
     } else {
@@ -1334,7 +1334,7 @@ export class Db {
         .child(!d ? note(t, tr('Reading the rows…'))
           : d.error ? this.errorLine(t, d.error)
             : v_flex().gap(8)
-              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, fixedH: this.heights.data, wrap: this.wrap, actions: this.rowActions(t), onRow: layoutOptions().db_row_click === false ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
+              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, fixedH: this.heights.data, wrap: this.wrap, actions: (this.editMode || this.inline) && !this.server ? this.rowActions(t) : null, onRow: layoutOptions().db_row_click === false || this.server ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
               .child(h_flex().gap(6).items_center()
                 .child(button(t, 'db-prev', '‹', (cx) => this.goPage(cx, -1), { disabled: this.page === 0 }))
                 .child(button(t, 'db-next', '›', (cx) => this.goPage(cx, 1), { disabled: this.page >= pages - 1 }))
