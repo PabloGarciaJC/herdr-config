@@ -122,6 +122,8 @@ const MYSQL_SH = 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -B --default-cha
 // the server's own ~/.my.cnf, so no database password is stored here; the session is read-only too.
 const serverMysql = (db, sql, cap) => `mysql -B --default-character-set=utf8mb4 -D ${shellQuote(db)} -e ${shellQuote(sql)} 2>&1 | head -n ${cap}`
 const SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10']
+// The database last opened on each server, so connecting opens it again.
+const SERVER_DB_KEY = 'db.serverDb'
 // Runs on the server with the new ~/.my.cnf on stdin: keeps the old one as ~/.my.cnf.bak, only the user can read it.
 const SAVE_CNF_SH = 'umask 077; [ -f ~/.my.cnf ] && cp -p ~/.my.cnf ~/.my.cnf.bak; cat > ~/.my.cnf.new && mv -f ~/.my.cnf.new ~/.my.cnf && chmod 600 ~/.my.cnf'
 
@@ -245,6 +247,8 @@ export class Db {
     this.machine = null // where `docker` runs: null = this computer
     this.server = null // ssh host of the focused terminal: its MySQL replaces the containers (read-only)
     this.fgBusy = false
+    this.serverTerm = null // the terminal whose ssh gave this.server: it stays connected while that ssh runs
+    this.dismissed = null // `${terminal}|${host}` after Disconnect: don't reconnect while still looking at it
     this.loginNeeded = false // the server's MySQL refused us: show the login form
     this.loginOpen = false // the form opened from the header to change the login
     this.loginBusy = false
@@ -325,16 +329,26 @@ export class Db {
     return t
   }
 
-  /** The DB page follows the focused terminal: `ssh <host>` there shows that server's MySQL. */
+  /** The DB page connects to a server when the focused terminal runs `ssh <host>`, and stays on it while that ssh
+   *  runs, even when focus goes elsewhere (another tab, a chat). It leaves on Disconnect or when the ssh ends. */
   followTerminal(cx) {
-    const addr = focused()?.terminal ?? null
-    if (!addr) return
     if (this.fgBusy) return
+    const addr = focused()?.terminal ?? null
+    if (!addr && !this.serverTerm) return
     this.fgBusy = true
     cx.spawn(async (cx) => {
+      const hostOf = async (a) => (a ? sshHost(JSON.parse((await hc(['get', a, '--json'])).stdout).foreground?.argv) : null)
       try {
-        const r = await hc(['get', addr, '--json'])
-        this.useServer(cx, sshHost(JSON.parse(r.stdout).foreground?.argv))
+        const here = await hostOf(addr).catch(() => null)
+        if (this.dismissed && this.dismissed !== `${addr}|${here}`) this.dismissed = null // looking at something else: connect on sight again
+        if (here && !this.dismissed) {
+          this.useServer(cx, here, addr)
+        } else if (this.server && this.serverTerm && this.serverTerm !== addr) {
+          const still = await hostOf(this.serverTerm).catch(() => null) // a gone terminal counts as ended
+          if (still !== this.server) this.useServer(cx, null)
+        } else if (this.server && !here) {
+          this.useServer(cx, null) // the server's own terminal left it (exit)
+        }
       } catch {
         // keep showing what it shows
       } finally {
@@ -343,10 +357,17 @@ export class Db {
     })
   }
 
-  useServer(cx, host) {
+  /** The Disconnect button: back to this computer until another ssh terminal (or this one again, later) is focused. */
+  disconnectServer(cx) {
+    this.dismissed = `${this.serverTerm}|${this.server}`
+    this.useServer(cx, null)
+  }
+
+  useServer(cx, host, term = null) {
     host = host || null
-    if (host === this.server) return
+    if (host === this.server) { if (host) this.serverTerm = term; return }
     this.server = host
+    this.serverTerm = host ? term : null
     this.loginNeeded = false
     this.loginOpen = false
     this.loginError = null
@@ -402,6 +423,7 @@ export class Db {
       .child(div().font_family(MONO).text_size(11).text_color(t.warn).child(tr('Server')))
       .child(div().px(8).py(2).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(`ssh ${this.server}  ·  ${tr('read-only')}`))
       .when(!this.loginNeeded, (el) => el.child(button(t, 'db-server-login', tr('Login'), (cx) => { this.loginOpen = !this.loginOpen; this.loginError = null; cx.notify() }, { on: this.loginOpen })))
+      .child(button(t, 'db-server-disconnect', tr('Disconnect'), (cx) => this.disconnectServer(cx), { danger: true }))
   }
 
   serverLoginCard(t) {
@@ -435,6 +457,11 @@ export class Db {
           const t = await this.query('information_schema', DB_LIST_SQL)
           this.dbs = t.rows.map((r) => ({ name: r[0], mb: r[1], tables: r[2] }))
           if (this.db && !this.dbs.some((d) => d.name === this.db)) this.closeDb()
+          if (this.server && !this.db) { // on a server: open the one used last there, or the only one
+            const last = load(SERVER_DB_KEY, {})[this.server]
+            const pick = this.dbs.find((d) => d.name === last)?.name ?? (this.dbs.length === 1 ? this.dbs[0].name : null)
+            if (pick) { this.db = pick; this.schemaStale = true }
+          }
           if (this.db) await this.loadTables()
           if (this.db && this.schemaStale) { this.schemaStale = false; await this.loadSchema() }
         } else {
@@ -555,6 +582,7 @@ export class Db {
   pickDb(cx, name) {
     this.closeDb()
     this.db = name
+    if (this.server) save(SERVER_DB_KEY, { ...load(SERVER_DB_KEY, {}), [this.server]: name })
     cx.notify()
     cx.spawn(async (cx) => {
       try {
