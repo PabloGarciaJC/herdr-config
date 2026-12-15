@@ -852,7 +852,7 @@ export class Db {
       scope: 'top', title: tr('New database'), message: tr('Name of the new database (utf8mb4).'), placeholder: 'name', label: tr('Create'),
       check: (v) => (/^[A-Za-z0-9_$]{1,64}$/.test(v) ? null : tr('Use letters, numbers and _ (up to 64).')),
       run: async (v, cx2) => {
-        await this.write('information_schema', `CREATE DATABASE ${ident(v)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
+        await this.write('information_schema', `CREATE DATABASE ${ident(v)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`, cx2)
         this.msg = tr('Created {name}', { name: v })
         this.afterWrite(cx2)
       },
@@ -865,7 +865,7 @@ export class Db {
       message: tr('This deletes the database with all its tables and rows, and it cannot be undone. Type its name to confirm.'),
       check: (v) => (v === name ? null : tr('The name does not match.')),
       run: async (_v, cx2) => {
-        await this.write('information_schema', `DROP DATABASE ${ident(name)}`)
+        await this.write('information_schema', `DROP DATABASE ${ident(name)}`, cx2)
         if (this.db === name) this.closeDb()
         this.msg = tr('Dropped {name}', { name })
         this.afterWrite(cx2)
@@ -899,7 +899,7 @@ export class Db {
     r.busy = true
     cx.spawn(async (cx) => {
       try {
-        await this.write(this.db, buildRenameTable(this.db, r.name, v))
+        await this.write(this.db, buildRenameTable(this.db, r.name, v), cx)
         if (this.table === r.name) this.table = v
         this.renameT = null
         this.msg = tr('Renamed to {name}', { name: v })
@@ -942,13 +942,13 @@ export class Db {
         const old = r.name
         const tables = (await this.query('information_schema', `SELECT table_name FROM information_schema.tables WHERE table_schema = '${esc(old)}'`)).rows.map((x) => x[0])
         const cs = (await this.query('information_schema', `SELECT default_character_set_name, default_collation_name FROM information_schema.schemata WHERE schema_name = '${esc(old)}'`)).rows[0] ?? ['utf8mb4', 'utf8mb4_unicode_ci']
-        await this.write('information_schema', `CREATE DATABASE ${ident(v)} CHARACTER SET ${cs[0]} COLLATE ${cs[1]}`)
+        await this.write('information_schema', `CREATE DATABASE ${ident(v)} CHARACTER SET ${cs[0]} COLLATE ${cs[1]}`, cx)
         created = true
-        if (tables.length) await this.write('information_schema', buildMoveTables(old, v, tables))
+        if (tables.length) await this.write('information_schema', buildMoveTables(old, v, tables), cx)
         moved = true
         const left = Number((await this.query('information_schema', `SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '${esc(old)}') + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = '${esc(old)}') + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = '${esc(old)}')`)).rows[0]?.[0] ?? 1)
         if (left === 0) {
-          await this.write('information_schema', `DROP DATABASE ${ident(old)}`)
+          await this.write('information_schema', `DROP DATABASE ${ident(old)}`, cx)
           this.msg = tr('Renamed {old} to {name}.', { old, name: v })
         } else {
           this.msg = tr('Tables moved to {name}; {old} was kept because it still has routines or events.', { old, name: v })
@@ -957,7 +957,7 @@ export class Db {
         this.renameD = null
         this.afterWrite(cx, { structure: true })
       } catch (e) {
-        if (created && !moved) { try { await this.write('information_schema', `DROP DATABASE ${ident(v)}`) } catch { /* nothing to undo */ } }
+        if (created && !moved) { try { await this.write('information_schema', `DROP DATABASE ${ident(v)}`, cx) } catch { /* nothing to undo */ } }
         r.busy = false
         this.msg = String(e?.message ?? e)
       }
@@ -1028,7 +1028,7 @@ export class Db {
     cx.notify()
     cx.spawn(async (cx) => {
       try {
-        await this.write(this.db, sql)
+        await this.write(this.db, sql, cx)
         this.colEdit = null
         this.meta = null
         this.tstruct = null
@@ -1049,7 +1049,7 @@ export class Db {
       scope: 'rows', danger: true, title: tr('Drop column {name}?', { name }), label: tr('Drop'),
       message: tr('The column and its data are deleted, and it cannot be undone.'),
       run: async (_v, cx2) => {
-        await this.write(this.db, buildDropColumn(table, name))
+        await this.write(this.db, buildDropColumn(table, name), cx2)
         this.colEdit = null
         this.meta = null
         this.tstruct = null
@@ -1065,7 +1065,7 @@ export class Db {
       scope: 'top', danger: true, title: tr('Drop table {name}', { name }), label: tr('Drop'),
       message: tr('This deletes the table and all its rows, and it cannot be undone.'),
       run: async (_v, cx2) => {
-        await this.write(this.db, `DROP TABLE ${ident(name)}`)
+        await this.write(this.db, `DROP TABLE ${ident(name)}`, cx2)
         if (this.table === name) this.closeTable()
         this.msg = tr('Dropped {name}', { name })
         this.afterWrite(cx2, { structure: true })
@@ -1272,7 +1272,7 @@ export class Db {
     cx.notify()
     cx.spawn(async (cx) => {
       try {
-        const n = await this.write(this.db, sql)
+        const n = await this.write(this.db, sql, cx)
         this.custom = null
         this.msg = tr('Done · {n} row(s) changed.', { n })
         this.afterWrite(cx, { structure: true })
@@ -1356,7 +1356,7 @@ export class Db {
     const right = h_flex().gap(6).items_center()
       .when(Boolean(this.table), (el) => el.child(tab('data', tr('Data'))).child(tab('structure', tr('Structure'))))
       .when((!this.server || this.serverEdit) && Boolean(this.table) && !this.custom && this.tab === 'data', (el) => el.child(button(t, 'db-row-new', `+ ${tr('Row')}`, (cx) => this.openRowForm(cx, 'insert'), { on: true })))
-      .when(!this.server && Boolean(this.table) && !this.custom && this.tab === 'structure', (el) => el.child(button(t, 'db-col-new', `+ ${tr('Column')}`, (cx) => this.startColAdd(cx), { on: true, disabled: !this.tstruct?.columns })))
+      .when((!this.server || this.serverEdit) && Boolean(this.table) && !this.custom && this.tab === 'structure', (el) => el.child(button(t, 'db-col-new', `+ ${tr('Column')}`, (cx) => this.startColAdd(cx), { on: true, disabled: !this.tstruct?.columns })))
       .child(iconButton(t, 'db-wrap', 'wrap', tr('Wrap cells'), (_e, cx) => this.toggleWrap(cx), { on: this.wrap, size: 24, glyph: 14 }))
       .child(iconButton(t, 'db-csv', 'save', tr('Save as CSV'), (_e, cx) => this.exportCsv(cx), { disabled: !this.shownSql() || Boolean(this.busy), size: 24, glyph: 14 }))
       .child(button(t, 'db-table-close', '✕', (cx) => { if (this.custom) this.custom = null; else this.closeTable(); cx.notify() }))
@@ -1368,7 +1368,7 @@ export class Db {
         : s.error ? this.errorLine(t, s.error)
           : v_flex().gap(10)
             .child(this.gridBox(t, 'db-struct-cols', s.columns.cols, this.colEdit && !this.colEdit.orig ? [...s.columns.rows, s.columns.cols.map(() => '')] : s.columns.rows,
-              { maxH: 320, wrap: this.wrap, actions: this.colEdit && !this.server ? this.colActions(t) : null, onRow: this.server ? null : (cx, ri) => this.startColEdit(cx, ri), edit: this.colEditView(t) }))
+              { maxH: 320, wrap: this.wrap, actions: this.colEdit && (!this.server || this.serverEdit) ? this.colActions(t) : null, onRow: this.server && !this.serverEdit ? null : (cx, ri) => this.startColEdit(cx, ri), edit: this.colEditView(t) }))
             .child(label(t, tr('Indexes')))
             .child(this.gridBox(t, 'db-struct-idx', s.indexes.cols, s.indexes.rows, { maxH: 200, wrap: this.wrap }))
     } else {
@@ -1582,7 +1582,7 @@ export class Db {
               .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(this.db === d.name ? t.accent : t.foreground).child(d.name))
               .child(mono(t, `${d.tables} ${tr('tables')}`, 10.5))
               .child(div().w(64).flex_none().text_right().child(mono(t, `${d.mb} MB`, 10.5)))
-              .when(!this.server, (el) => el // a server is read-only: no rename or drop
+              .when(!this.server || this.serverEdit, (el) => el // a server: only with editing on
                 .child(iconButton(t, `db-dr-${d.name}`, 'edit', tr('Rename database'), (_e, cx) => this.startRenameDb(cx, d.name), { size: 22, glyph: 13 }))
                 .child(iconButton(t, `db-drop-${d.name}`, 'trash', tr('Drop database'), (_e, cx) => this.dropDatabase(cx, d.name), { size: 22, glyph: 13 }))))))
           .when(!this.dbs.length, (el) => el.child(note(t, tr('No databases.'))))
@@ -1610,7 +1610,7 @@ export class Db {
                   .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(this.table === tb.name ? t.accent : t.foreground).child(tb.name))
                   .child(mono(t, `~${tb.rows ?? 0} ${tr('rows')}`, 10.5))
                   .child(div().w(64).flex_none().text_right().child(mono(t, kb(tb.kb), 10.5)))
-                  .when(!this.server, (el) => el // a server is read-only: no rename or drop
+                  .when(!this.server || this.serverEdit, (el) => el // a server: only with editing on
                     .child(iconButton(t, `db-tr-${tb.name}`, 'edit', tr('Rename table'), (_e, cx) => this.startRenameTable(cx, tb.name), { size: 22, glyph: 13 }))
                     .child(iconButton(t, `db-td-${tb.name}`, 'trash', tr('Drop table'), (_e, cx) => this.dropTable(cx, tb.name), { size: 22, glyph: 13 }))))))
               .when(!this.tables, (el) => el.child(note(t, tr('Reading the tables…'))))
