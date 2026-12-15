@@ -275,7 +275,7 @@ export class Db {
     this.history = load(HISTORY_KEY, [])
     this.showHistory = false
     this.wrap = load(WRAP_KEY, false)
-    this.serverEdit = false // row edits allowed on the connected server: off on every connection, the person turns it on
+    this.serverEdit = false // edits allowed (Allow editing), here or on the connected server: off at start and on every change of server
     this.writeAsk = null // { sql, host, resolve, reject }: a server write waiting for the person to confirm it
     this.editMode = false // writes are off; the header pencil that turned them on was removed (user), so the DB tab is read-only
     this.prompt = null // a question above a card: { scope, title, message, field?, check?, run, danger, error, busy }
@@ -391,16 +391,24 @@ export class Db {
   }
 
   /** «Server · ssh host · read-only», and the button that opens the login form. */
+  /** Allow editing / Stop editing: rows, tables and databases can be changed only while it is on. */
+  editToggle(t) {
+    return button(t, 'db-edit-toggle', this.serverEdit ? tr('Stop editing') : tr('Allow editing'), (cx) => {
+      this.serverEdit = !this.serverEdit
+      if (!this.serverEdit) {
+        this.inline = null; this.form = null; this.colEdit = null; this.renameT = null; this.renameD = null
+        if (this.writeAsk) { this.writeAsk.reject(new Error(tr('Cancelled.'))); this.writeAsk = null }
+      }
+      cx.notify()
+    }, { danger: !this.serverEdit, on: this.serverEdit })
+  }
+
   serverChip(t) {
     return h_flex().flex_none().gap(8).items_center()
       .child(div().font_family(MONO).text_size(11).text_color(t.warn).child(tr('Server')))
       .child(div().px(8).py(2).rounded(6).border_1().border_color(this.serverEdit ? t.blocked : t.warn).font_family(MONO).text_size(11)
         .text_color(this.serverEdit ? t.blocked : t.warn).child(`ssh ${this.server}  ·  ${this.serverEdit ? tr('EDITING PRODUCTION') : tr('read-only')}`))
-      .child(button(t, 'db-server-edit', this.serverEdit ? tr('Stop editing') : tr('Allow editing'), (cx) => {
-        this.serverEdit = !this.serverEdit
-        if (!this.serverEdit) { this.inline = null; this.form = null; if (this.writeAsk) { this.writeAsk.reject(new Error(tr('Cancelled.'))); this.writeAsk = null } }
-        cx.notify()
-      }, { danger: !this.serverEdit, on: this.serverEdit }))
+      .child(this.editToggle(t))
       .when(!this.loginNeeded, (el) => el.child(button(t, 'db-server-login', tr('Login'), (cx) => { this.loginOpen = !this.loginOpen; this.loginError = null; cx.notify() }, { on: this.loginOpen })))
   }
 
@@ -760,6 +768,7 @@ export class Db {
   /** A write on `db`: resolves with the rows it changed, rejects with MySQL's error. */
   async write(db, sql, cx = null) {
     if (this.server) return this.serverWrite(db, sql, cx)
+    if (!this.serverEdit) throw new Error(tr('Turn on Allow editing first.'))
     const r = await exec('docker', ['exec', '-i', this.container, 'sh', '-c', WRITE_SH, db, `${String(sql).replace(/;+\s*$/, '')}; SELECT ROW_COUNT() AS affected`], { timeout: 60_000, on: this.machine })
     const t = parseTable(`${r.stdout}${r.stderr ?? ''}`)
     if (t.error) throw new Error(t.error)
@@ -1355,8 +1364,8 @@ export class Db {
     const tab = (id, text) => button(t, `db-tab-${id}`, text, (cx) => this.setTab(cx, id), { on: !this.custom && this.tab === id })
     const right = h_flex().gap(6).items_center()
       .when(Boolean(this.table), (el) => el.child(tab('data', tr('Data'))).child(tab('structure', tr('Structure'))))
-      .when((!this.server || this.serverEdit) && Boolean(this.table) && !this.custom && this.tab === 'data', (el) => el.child(button(t, 'db-row-new', `+ ${tr('Row')}`, (cx) => this.openRowForm(cx, 'insert'), { on: true })))
-      .when((!this.server || this.serverEdit) && Boolean(this.table) && !this.custom && this.tab === 'structure', (el) => el.child(button(t, 'db-col-new', `+ ${tr('Column')}`, (cx) => this.startColAdd(cx), { on: true, disabled: !this.tstruct?.columns })))
+      .when(this.serverEdit && Boolean(this.table) && !this.custom && this.tab === 'data', (el) => el.child(button(t, 'db-row-new', `+ ${tr('Row')}`, (cx) => this.openRowForm(cx, 'insert'), { on: true })))
+      .when(this.serverEdit && Boolean(this.table) && !this.custom && this.tab === 'structure', (el) => el.child(button(t, 'db-col-new', `+ ${tr('Column')}`, (cx) => this.startColAdd(cx), { on: true, disabled: !this.tstruct?.columns })))
       .child(iconButton(t, 'db-wrap', 'wrap', tr('Wrap cells'), (_e, cx) => this.toggleWrap(cx), { on: this.wrap, size: 24, glyph: 14 }))
       .child(iconButton(t, 'db-csv', 'save', tr('Save as CSV'), (_e, cx) => this.exportCsv(cx), { disabled: !this.shownSql() || Boolean(this.busy), size: 24, glyph: 14 }))
       .child(button(t, 'db-table-close', '✕', (cx) => { if (this.custom) this.custom = null; else this.closeTable(); cx.notify() }))
@@ -1368,7 +1377,7 @@ export class Db {
         : s.error ? this.errorLine(t, s.error)
           : v_flex().gap(10)
             .child(this.gridBox(t, 'db-struct-cols', s.columns.cols, this.colEdit && !this.colEdit.orig ? [...s.columns.rows, s.columns.cols.map(() => '')] : s.columns.rows,
-              { maxH: 320, wrap: this.wrap, actions: this.colEdit && (!this.server || this.serverEdit) ? this.colActions(t) : null, onRow: this.server && !this.serverEdit ? null : (cx, ri) => this.startColEdit(cx, ri), edit: this.colEditView(t) }))
+              { maxH: 320, wrap: this.wrap, actions: this.colEdit && this.serverEdit ? this.colActions(t) : null, onRow: !this.serverEdit ? null : (cx, ri) => this.startColEdit(cx, ri), edit: this.colEditView(t) }))
             .child(label(t, tr('Indexes')))
             .child(this.gridBox(t, 'db-struct-idx', s.indexes.cols, s.indexes.rows, { maxH: 200, wrap: this.wrap }))
     } else {
@@ -1382,7 +1391,7 @@ export class Db {
         .child(!d ? note(t, tr('Reading the rows…'))
           : d.error ? this.errorLine(t, d.error)
             : v_flex().gap(8)
-              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, fixedH: this.heights.data, wrap: this.wrap, actions: (this.editMode || this.inline) && (!this.server || this.serverEdit) ? this.rowActions(t) : null, onRow: layoutOptions().db_row_click === false || (this.server && !this.serverEdit) ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
+              .child(d.cols.length ? grid(t, 'db-data', d.cols, d.rows, { onSort: (cx, c) => this.sortBy(cx, c), sort: this.sort, maxH: 420, fixedH: this.heights.data, wrap: this.wrap, actions: (this.editMode || this.inline) && this.serverEdit ? this.rowActions(t) : null, onRow: layoutOptions().db_row_click === false || !this.serverEdit ? null : (cx, ri, row) => this.startInline(cx, ri, row), edit: this.inlineEdit(t) }) : note(t, tr('No rows.')))
               .child(h_flex().gap(6).items_center()
                 .child(button(t, 'db-prev', '‹', (cx) => this.goPage(cx, -1), { disabled: this.page === 0 }))
                 .child(button(t, 'db-next', '›', (cx) => this.goPage(cx, 1), { disabled: this.page >= pages - 1 }))
@@ -1540,7 +1549,7 @@ export class Db {
       const where = worktreeName(info?.dir)
       // The left part's width from its texts (mono 11px is about 6.6px a character; each button adds 22px).
       const headTexts = [machines().some((m) => m.name !== null) ? `Machine ${this.machine ?? 'This computer'}  ⇄` : '',
-        this.server ? `Server ssh ${this.server}  ·  EDITING PRODUCTION Allow editing Login` : `Worktree ${where || shortName(this.container)} · ${info?.project || shortName(this.container)}  ⇄`]
+        this.server ? `Server ssh ${this.server}  ·  EDITING PRODUCTION Allow editing Login` : `Worktree ${where || shortName(this.container)} · ${info?.project || shortName(this.container)}  ⇄ Allow editing`]
       const headW = headTexts.reduce((w, x) => w + [...x].length * 6.6, 0) + 90
       // The left part (machine, server or worktree, container) scrolls sideways when it doesn't fit; the buttons stay.
       header = v_flex().flex_none().gap(8).px(12).pt(12).child(h_flex().gap(8).items_center()
@@ -1554,7 +1563,7 @@ export class Db {
         .child(this.server
           ? this.serverChip(t)
           : div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Worktree')))
-        .when(!this.server, (el) => el.child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many })))))
+        .when(!this.server, (el) => el.child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many })).child(this.editToggle(t)))))
         .when(headW > (this.headLeftW ?? Infinity), (el) => el.child(div().absolute().left_0().right_0().bottom_0().h(10)
           .child(Scrollbar.horizontal('db-head-left').viewport_from_layout().absolute().inset_0().mode('always')))))
         .child(iconButton(t, 'db-zoom', this.zoomed ? 'min' : 'max', this.zoomed ? tr('Unzoom') : tr('Zoom'), (_e, cx) => this.toggleZoom(cx), { on: this.zoomed, size: 24, glyph: 14 }))
@@ -1582,7 +1591,7 @@ export class Db {
               .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(this.db === d.name ? t.accent : t.foreground).child(d.name))
               .child(mono(t, `${d.tables} ${tr('tables')}`, 10.5))
               .child(div().w(64).flex_none().text_right().child(mono(t, `${d.mb} MB`, 10.5)))
-              .when(!this.server || this.serverEdit, (el) => el // a server: only with editing on
+              .when(this.serverEdit, (el) => el // only with Allow editing on
                 .child(iconButton(t, `db-dr-${d.name}`, 'edit', tr('Rename database'), (_e, cx) => this.startRenameDb(cx, d.name), { size: 22, glyph: 13 }))
                 .child(iconButton(t, `db-drop-${d.name}`, 'trash', tr('Drop database'), (_e, cx) => this.dropDatabase(cx, d.name), { size: 22, glyph: 13 }))))))
           .when(!this.dbs.length, (el) => el.child(note(t, tr('No databases.'))))
@@ -1610,7 +1619,7 @@ export class Db {
                   .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11.5).text_color(this.table === tb.name ? t.accent : t.foreground).child(tb.name))
                   .child(mono(t, `~${tb.rows ?? 0} ${tr('rows')}`, 10.5))
                   .child(div().w(64).flex_none().text_right().child(mono(t, kb(tb.kb), 10.5)))
-                  .when(!this.server || this.serverEdit, (el) => el // a server: only with editing on
+                  .when(this.serverEdit, (el) => el // only with Allow editing on
                     .child(iconButton(t, `db-tr-${tb.name}`, 'edit', tr('Rename table'), (_e, cx) => this.startRenameTable(cx, tb.name), { size: 22, glyph: 13 }))
                     .child(iconButton(t, `db-td-${tb.name}`, 'trash', tr('Drop table'), (_e, cx) => this.dropTable(cx, tb.name), { size: 22, glyph: 13 }))))))
               .when(!this.tables, (el) => el.child(note(t, tr('Reading the tables…'))))
