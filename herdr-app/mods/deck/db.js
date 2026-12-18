@@ -1594,17 +1594,17 @@ export class Db {
 
     // Without databases to show there is no header, but the machine chip stays so one can go back to this computer.
     const machineBar = () => (machines().some((m) => m.name !== null)
-      ? h_flex().flex_none().gap(8).px(12).pt(12).items_center()
+      ? v_flex().flex_none().px(12).pt(12).child(h_flex().h(40).gap(8).px(10).items_center().rounded(10).border_1().border_color(t.border).bg(t.panel2)
         .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Machine')))
         .child(button(t, 'db-machine', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { on: true }))
         .child(div().flex_1())
-        .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' }))
+        .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
       : null)
     if (this.containers && !this.containers.length) {
       // Nothing to connect to: only a message, no machine bar.
       body.push(note(t, tr('No databases available.')))
     } else if (!this.dbs) {
-      header = this.server ? h_flex().flex_none().px(12).pt(12).child(this.serverChip(t)) : machineBar()
+      header = this.server ? h_flex().flex_none().px(12).pt(12).child(h_flex().flex_1().h(40).px(10).items_center().rounded(10).border_1().border_color(t.border).bg(t.panel2).child(this.serverChip(t))) : machineBar()
       if (this.server && (this.loginNeeded || this.loginOpen)) {
         if (this.msg) body.push(note(t, this.msg))
         body.push(this.serverLoginCard(t))
@@ -1620,8 +1620,8 @@ export class Db {
         this.server ? `Server ssh ${this.server}  ·  EDITING PRODUCTION Allow editing Login` : `Worktree ${where || shortName(this.container)} · ${info?.project || shortName(this.container)}  ⇄ Allow editing`]
       const headW = headTexts.reduce((w, x) => w + [...x].length * 6.6, 0) + 90
       // The left part (machine, server or worktree, container) scrolls sideways when it doesn't fit; the buttons stay.
-      header = v_flex().flex_none().gap(8).px(12).pt(12).child(h_flex().gap(8).items_center()
-        .child(v_flex().relative().flex_1().min_w(0).h(40).justify_center()
+      header = v_flex().flex_none().gap(8).px(12).pt(12).child(h_flex().gap(8).px(10).items_center().rounded(10).border_1().border_color(t.border).bg(t.panel2)
+        .child(v_flex().relative().flex_1().min_w(0).h(48).justify_center()
         .child(h_flex().id('db-head-left').w_full().h(28).items_center().overflow_x_scroll()
           .on_size_change((size, cx) => { const w = size.width / (settings().zoom ?? 1); if (w !== this.headLeftW) { this.headLeftW = w; cx.notify() } })
         .child(h_flex().flex_none().min_w(headW).h_full().gap(8).items_center()
