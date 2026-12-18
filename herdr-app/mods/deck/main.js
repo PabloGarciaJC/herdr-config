@@ -6,7 +6,7 @@ import { props } from 'herdr'
 import { Agents } from './agents.js'
 import { Tabs } from './tabs.js'
 import { PaneHead } from './pane.js'
-import { PanelTabs } from './rtabs.js'
+import { PanelTabs, PanelHead } from './rtabs.js'
 import { Files } from './files.js'
 import { Agent } from './agent.js'
 import { Db } from './db.js'
@@ -21,7 +21,7 @@ import { ConfirmDialog } from './confirm.js'
 
 // `browser` keeps tabs opened before the browser became the deck-browser mod; new ones open there.
 const PARTS = {
-  head: Head, spaces: Spaces, foot: Foot, agents: Agents, tabs: Tabs, pane: PaneHead, rtabs: PanelTabs, files: Files, agent: Agent, db: Db,
+  head: Head, spaces: Spaces, foot: Foot, agents: Agents, tabs: Tabs, pane: PaneHead, rtabs: PanelTabs, rhead: PanelHead, files: Files, agent: Agent, db: Db,
   file: FileTab, settings: DeckSettings, board: Board, newmenu: NewMenu, browser: BrowserTab, confirm: ConfirmDialog,
 }
 

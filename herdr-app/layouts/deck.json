@@ -253,81 +253,100 @@
             },
             {
               "id": "deck-right",
-              "type": "row",
+              "type": "column",
               "children": [
                 {
-                  "id": "deck-panel",
-                  "type": "stack",
-                  "children": [
-                    {
-                      "id": "deck-files",
-                      "type": "block",
-                      "content": {
-                        "mod": "deck",
-                        "props": {
-                          "part": "files"
-                        }
-                      },
-                      "padding": [
-                        8,
-                        0
-                      ]
-                    },
-                    {
-                      "id": "deck-git",
-                      "type": "block",
-                      "content": {
-                        "mod": "deck-git"
-                      },
-                      "padding": [
-                        8,
-                        0
-                      ]
-                    },
-                    {
-                      "id": "deck-agent",
-                      "type": "block",
-                      "content": {
-                        "mod": "deck",
-                        "props": {
-                          "part": "agent"
-                        }
-                      },
-                      "padding": [
-                        8,
-                        0
-                      ]
-                    },
-                    {
-                      "id": "deck-db",
-                      "type": "block",
-                      "content": {
-                        "mod": "deck",
-                        "props": {
-                          "part": "db"
-                        }
-                      },
-                      "padding": [
-                        8,
-                        0
-                      ]
-                    }
-                  ],
-                  "active": "deck-agent"
-                },
-                {
-                  "id": "deck-rtabs",
+                  "id": "deck-rhead",
                   "type": "block",
                   "content": {
                     "mod": "deck",
                     "props": {
-                      "part": "rtabs"
+                      "part": "rhead"
                     }
                   },
                   "size": {
-                    "px": 56
+                    "px": 40
                   },
                   "window_drag": true
+                },
+                {
+                  "id": "deck-rbody",
+                  "type": "row",
+                  "children": [
+                    {
+                      "id": "deck-panel",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "deck-files",
+                          "type": "block",
+                          "content": {
+                            "mod": "deck",
+                            "props": {
+                              "part": "files"
+                            }
+                          },
+                          "padding": [
+                            8,
+                            0
+                          ]
+                        },
+                        {
+                          "id": "deck-git",
+                          "type": "block",
+                          "content": {
+                            "mod": "deck-git"
+                          },
+                          "padding": [
+                            8,
+                            0
+                          ]
+                        },
+                        {
+                          "id": "deck-agent",
+                          "type": "block",
+                          "content": {
+                            "mod": "deck",
+                            "props": {
+                              "part": "agent"
+                            }
+                          },
+                          "padding": [
+                            8,
+                            0
+                          ]
+                        },
+                        {
+                          "id": "deck-db",
+                          "type": "block",
+                          "content": {
+                            "mod": "deck",
+                            "props": {
+                              "part": "db"
+                            }
+                          },
+                          "padding": [
+                            8,
+                            0
+                          ]
+                        }
+                      ],
+                      "active": "deck-agent"
+                    },
+                    {
+                      "id": "deck-rtabs",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "rtabs"
+                        }
+                      },
+                      "size": {
+                        "px": 56
+                      }
+                    }
+                  ]
                 }
               ],
               "size": {
