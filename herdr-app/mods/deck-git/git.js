@@ -870,10 +870,13 @@ export class Git {
         .child(tab('compare', tr('Compare'), this.cmp?.files?.length || undefined))
         .child(div().flex_1())
         .child(this.ghost(t, 'g-tree', 'tree', tr('Tree'), this.tree, (cx) => { this.tree = !this.tree; if (this.tree) { this.folded.clear(); this.foldRev = (this.foldRev ?? 0) + 1 } save('git.tree', this.tree); cx.notify() }))
-        .when(this.view === 'history' || this.view === 'compare', (el) => el.child(h_flex().w(170).h(28).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.line2).bg(t.panel2)
+        )
+      // The search gets its own line, the whole width, under the tabs.
+      .when(this.view === 'history' || this.view === 'compare', (el) => el.child(h_flex().h(40).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
+        .child(h_flex().flex_1().min_w(0).h(28).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.line2).bg(t.panel2)
           .child(icon('search', 13).text_color(t.dim))
           .child(div().flex_1().min_w(0).h_full().on_mouse_down('left', (_e, cx) => cx.stop_propagation()).child(Input.new(this.filterInput.state()).h_full().text_size(12).text_color(t.foreground))))
-          .when(this.view === 'history', (el) => el.child(iconButton(t, 'g-filter', 'filter', tr('History filters'), () => this.filterMenu(), { on: opts.firstParent || opts.branch })))))
+        .when(this.view === 'history', (el) => el.child(iconButton(t, 'g-filter', 'filter', tr('History filters'), () => this.filterMenu(), { on: opts.firstParent || opts.branch })))))
       .child(div().flex_1().min_h(80).relative()
         .child(this.view === 'changes' ? this.changes(t, cx) : this.view === 'compare' ? div().absolute().inset_0().child(this.compare(t, cx)) : this.history(t, cx)))
       .when(Boolean(bottom), (el) => el
