@@ -1,10 +1,12 @@
 // The panel's page tabs: Files, Git, Agent, DB.
 import { div } from 'gpui-kit'
-import { h_flex } from 'gpui-base'
-import { agents, exec, watchFolder, window, checking } from 'herdr'
-import { palette, MONO, iconButton, windowButtons, tr, load, save } from './ui.js'
+import { h_flex, v_flex } from 'gpui-base'
+import { agents, exec, watchFolder, window, checking, run } from 'herdr'
+import { palette, MONO, iconButton, icon, tr, load, save } from './ui.js'
 import { PANELS, enabledPanels, activePanel, showPanel, toggle, here, rightFit, fitRight } from './nav.js'
 import { parseStatusZ } from './lib/gitparse.js'
+
+const RAIL_ICONS = { agent: 'agent-bot', files: 'folder', git: 'branch', db: 'database' }
 
 const ORDER_KEY = 'deck.rtabs.order'
 
@@ -118,12 +120,13 @@ export class PanelTabs {
       if (!this.leaving) { this.leaving = true; cx.spawn(async () => { showPanel(left[0].id); this.leaving = false }) }
     }
     const blocked = agents().filter((a) => a.status === 'blocked').length
-    return h_flex().id('deck-rtabs').size_full().items_center().bg(t.chrome).border_b(1).border_color(t.border)
-      .children(this.ordered().map((p) => h_flex().id(`rtab-${p.id}`).relative().h_full().px(14).gap(8).flex_none().items_center()
-        .border_r(1).border_color(t.border).font_family(MONO).text_size(11).font_medium()
-        .text_color(on === p.id ? t.foreground : t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+    // A vertical rail on the window's right edge: one icon per page (its name on hover), the panel and window buttons at the bottom.
+    return v_flex().id('deck-rtabs').size_full().items_center().py(6).gap(2).bg(t.chrome).border_l(1).border_color(t.border)
+      .children(this.ordered().map((p) => v_flex().id(`rtab-${p.id}`).relative().w_full().h(40).flex_none().items_center().justify_center()
+        .text_color(on === p.id ? t.accent : t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(on === p.id ? t.accent : t.foreground))
+        .tooltip({ files: tr('Files'), git: tr('Git'), agent: tr('Agent'), db: tr('DB') }[p.id])
         .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); this.drag = { id: p.id, at: Date.now() } })
-        // Press a tab and release over another: it takes that position (a plain click releases on its own tab).
+        // Press an icon and release over another: it takes that position (a plain click releases on its own icon).
         .on_mouse_up('left', (_e, cx) => {
           const d = this.drag
           this.drag = null
@@ -133,11 +136,14 @@ export class PanelTabs {
           cx.notify()
         })
         .on_click(() => showPanel(p.id))
-        .child({ files: tr('Files'), git: tr('Git'), agent: tr('Agent'), db: tr('DB') }[p.id].toUpperCase())
-        .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().size(6).rounded_full().bg(t.blocked)))
-        .when(on === p.id, (el) => el.child(div().absolute().bottom(0).left(0).right(0).h(2).bg(t.accent)))))
+        .child(icon(RAIL_ICONS[p.id], 18))
+        .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().absolute().top(8).right(9).size(6).rounded_full().bg(t.blocked)))
+        .when(on === p.id, (el) => el.child(div().absolute().top(8).bottom(8).left(0).w(2).rounded(1).bg(t.accent)))))
       .child(div().flex_1())
-      .child(h_flex().pr(6).child(iconButton(t, 'rtabs-hide', 'panel-right', tr('Hide panel'), () => toggle('deck-right'), { on: true })))
-      .when(Boolean(window()?.buttons), (el) => el.child(windowButtons(t)))
+      .child(iconButton(t, 'rtabs-hide', 'panel-right', tr('Hide panel'), () => toggle('deck-right'), { on: true }))
+      .when(Boolean(window()?.buttons), (el) => el.child(v_flex().gap(2).items_center()
+        .child(iconButton(t, 'win-min', 'min', tr('Minimize'), () => run('window.minimize')))
+        .child(iconButton(t, 'win-max', 'max', window()?.maximized ? tr('Restore') : tr('Maximize'), () => run('window.maximize')))
+        .child(iconButton(t, 'win-close', 'x', tr('Close window'), () => run('window.close')))))
   }
 }

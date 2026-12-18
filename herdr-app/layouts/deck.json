@@ -253,22 +253,8 @@
             },
             {
               "id": "deck-right",
-              "type": "column",
+              "type": "row",
               "children": [
-                {
-                  "id": "deck-rtabs",
-                  "type": "block",
-                  "content": {
-                    "mod": "deck",
-                    "props": {
-                      "part": "rtabs"
-                    }
-                  },
-                  "size": {
-                    "px": 40
-                  },
-                  "window_drag": true
-                },
                 {
                   "id": "deck-panel",
                   "type": "stack",
@@ -312,6 +298,20 @@
                     }
                   ],
                   "active": "deck-agent"
+                },
+                {
+                  "id": "deck-rtabs",
+                  "type": "block",
+                  "content": {
+                    "mod": "deck",
+                    "props": {
+                      "part": "rtabs"
+                    }
+                  },
+                  "size": {
+                    "px": 44
+                  },
+                  "window_drag": true
                 }
               ],
               "size": {
