@@ -850,7 +850,6 @@ export class Git {
         this.drag = null
       })
       .child(h_flex().h(40).flex_none().pl(12).pr(8).gap(8).items_center()
-        .child(div().flex_none().max_w(160).truncate().text_size(13).font_semibold().child(basename(i.root)))
         .child(h_flex().id('g-branch').h(22).px(8).gap(5).min_w(0).items_center().rounded(6).border_1().border_color(t.line2).bg(t.raised)
           .font_family(MONO).text_size(11).text_color(t.fg2).tooltip(i.upstream ? tr('tracking {upstream}', { upstream: i.upstream }) : tr('no upstream'))
           .child(icon('branch', 12).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().child(i.branch)))
