@@ -450,13 +450,13 @@ export class Git {
     // Laid on the same grid as the columns: this branch over the left one, the base picker at the right end of the right one.
     let fold = null // the expand/collapse-all button, once the tree is known
     const mkHead = () => v_flex().flex_none().border_b(1).border_color(t.border)
-      .child(h_flex().h(30).flex_none().pr(12).items_center().font_family(MONO).text_size(11.5)
-        .child(h_flex().flex_1().min_w(0).pl(10).pr(8).gap(8).items_center()
+      .child(h_flex().h(30).flex_none().pr(12).items_center()
+        .child(h_flex().flex_1().min_w(0).pl(10).pr(8).gap(8).items_center().font_family(MONO).text_size(11.5)
           .child(div().min_w(0).truncate().text_color(t.fg2).child(this.info.branch)))
         // «vs» centred on the line between the columns.
         .child(div().w(1).h_full().flex_none().relative()
-          .child(h_flex().absolute().top_0().bottom_0().left(-12).w(25).items_center().justify_center().text_color(t.dim).child(tr('vs'))))
-        .child(h_flex().flex_1().min_w(0).pl(10).pr(8).items_center()
+          .child(h_flex().absolute().top_0().bottom_0().left(-12).w(25).items_center().justify_center().font_family(MONO).text_size(11.5).text_color(t.dim).child(tr('vs'))))
+        .child(h_flex().flex_1().min_w(0).pl(10).pr(8).items_center().font_family(MONO).text_size(11.5)
           .child(div().flex_1())
           .child(h_flex().id('g-cmp-base').h(22).px(8).gap(5).items_center().rounded(6).border_1().border_color(t.line2).bg(t.raised).cursor_pointer()
         .hover((st) => st.bg(t.hover)).tooltip(tr('Pick the branch to compare with'))
