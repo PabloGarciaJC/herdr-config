@@ -1704,7 +1704,7 @@ export class Db {
 
       if (this.msg) body.push(note(t, this.msg))
     }
-    return v_flex().id('deck-db').size_full().min_h(0).bg(t.chrome).rounded(10).border_1().border_color(t.border).text_color(t.foreground)
+    return v_flex().id('deck-db').size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .on_window_mouse_move((e, cx) => {
         if (!this.dragH) return
         if (e.pressed_button !== 'left') { this.dragH = null; return }

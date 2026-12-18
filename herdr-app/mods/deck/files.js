@@ -1085,7 +1085,7 @@ export class Files {
       .when(rootSt === 'loading', (el) => el.child(div().p(20).child(mono(t, tr('Loading…'), 12))))
       .when(Boolean(rootSt?.error), (el) => el.child(div().p(20).child(mono(t, rootSt.error, 12, t.del))))
       .when(Array.isArray(rootSt) && !rows.length && !creatingInRoot, (el) => el.child(div().p(20).child(mono(t, this.filter ? tr('No loaded file matches.') : tr('Empty folder.'), 12))))
-    return v_flex().id('deck-files').size_full().min_h(0).bg(t.chrome).rounded(10).border_1().border_color(t.border).text_color(t.foreground).relative()
+    return v_flex().id('deck-files').size_full().min_h(0).bg(t.chrome).rounded(10).border_1().border_color(t.border).p(6).text_color(t.foreground).relative()
       .on_size_change((size, cx) => {
         this.width = size.width / zoom
         this.height = size.height / zoom
