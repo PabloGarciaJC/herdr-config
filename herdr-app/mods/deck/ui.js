@@ -133,8 +133,8 @@ export function lightsRoom() {
 export function windowButtons(t) {
   const w = window()
   return h_flex().px(6).gap(2).flex_none().items_center()
-    .child(iconButton(t, 'win-min', 'min', tr('Minimize'), () => run('window.minimize')))
-    .child(iconButton(t, 'win-max', 'max', w?.maximized ? tr('Restore') : tr('Maximize'), () => run('window.maximize')))
+    .child(iconButton(t, 'win-min', 'win-min', tr('Minimize'), () => run('window.minimize')))
+    .child(iconButton(t, 'win-max', w?.maximized ? 'win-restore' : 'win-max', w?.maximized ? tr('Restore') : tr('Maximize'), () => run('window.maximize')))
     .child(iconButton(t, 'win-close', 'x', tr('Close window'), () => run('window.close')))
 }
 
