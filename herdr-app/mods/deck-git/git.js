@@ -857,10 +857,8 @@ export class Git {
         .when(Boolean(this.on), (el) => el.child(machineTag(t, this.on)))
         .child(div().flex_1())
         .child(iconButton(t, 'g-refresh', 'refresh', tr('Refresh'), (_e, cx) => this.reload(cx))))
-      // Second line: ahead/behind and the folder, with the whole width to be read.
+      // Second line: the folder, with the whole width to be read.
       .child(h_flex().h(34).flex_none().pl(12).pr(8).gap(8).items_center().mt(-6).border_b(1).border_color(t.border)
-        .when(Boolean(i.upstream) && (i.ahead > 0 || i.behind > 0), (el) => el.child(div().id('g-ab').font_family(MONO).text_size(11).text_color(t.muted)
-          .tooltip(tr('ahead {ahead}, behind {behind}', { ahead: i.ahead, behind: i.behind })).child(`↑${i.ahead} ↓${i.behind}`)))
         // A long folder (a server path) scrolls sideways instead of being cut.
         // (as in Files: the text has its measured width, the bar its own strip below and always shown)
         .child(v_flex().relative().flex_1().min_w(0).h(34).justify_center()
