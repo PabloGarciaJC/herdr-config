@@ -823,7 +823,7 @@ export class Git {
       .when(n !== undefined && !(id === 'changes' && n > 0), (el) => el.child(div().text_color(t.dim).child(String(n))))
       // Pending changes: the count in green.
       .when(id === 'changes' && n > 0, (el) => el.child(div().text_color(t.accent).child(String(n))))
-    return v_flex().id('deck-git').size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
+    return v_flex().id('deck-git').size_full().min_h(0).bg(t.chrome).rounded(10).border_1().border_color(t.border).text_color(t.foreground)
       .on_size_change((size, cx) => { this.height = size.height / zoom; cx.notify() })
       .on_window_mouse_move((e, cx) => {
         if (!this.drag) return

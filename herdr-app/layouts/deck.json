@@ -267,14 +267,22 @@
                         "props": {
                           "part": "files"
                         }
-                      }
+                      },
+                      "padding": [
+                        8,
+                        0
+                      ]
                     },
                     {
                       "id": "deck-git",
                       "type": "block",
                       "content": {
                         "mod": "deck-git"
-                      }
+                      },
+                      "padding": [
+                        8,
+                        0
+                      ]
                     },
                     {
                       "id": "deck-agent",
@@ -284,7 +292,11 @@
                         "props": {
                           "part": "agent"
                         }
-                      }
+                      },
+                      "padding": [
+                        8,
+                        0
+                      ]
                     },
                     {
                       "id": "deck-db",
@@ -294,7 +306,11 @@
                         "props": {
                           "part": "db"
                         }
-                      }
+                      },
+                      "padding": [
+                        8,
+                        0
+                      ]
                     }
                   ],
                   "active": "deck-agent"
@@ -309,7 +325,7 @@
                     }
                   },
                   "size": {
-                    "px": 44
+                    "px": 56
                   },
                   "window_drag": true
                 }

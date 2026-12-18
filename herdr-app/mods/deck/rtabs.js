@@ -121,8 +121,11 @@ export class PanelTabs {
     }
     const blocked = agents().filter((a) => a.status === 'blocked').length
     // A vertical rail on the window's right edge: one icon per page (its name on hover), the panel and window buttons at the bottom.
-    return v_flex().id('deck-rtabs').size_full().items_center().py(6).gap(2).bg(t.chrome).border_l(1).border_color(t.border)
-      .children(this.ordered().map((p) => v_flex().id(`rtab-${p.id}`).relative().w_full().h(40).flex_none().items_center().justify_center()
+    // A rounded capsule apart from the window edge, like the panel card next to it.
+    return v_flex().size_full().bg(t.chrome).py(8).px(8).child(v_flex().id('deck-rtabs').flex_1().min_h(0).w_full().items_center().py(6).gap(4)
+      .rounded(12).border_1().border_color(t.border).bg(t.chrome)
+      .children(this.ordered().map((p) => v_flex().id(`rtab-${p.id}`).relative().size(32).flex_none().items_center().justify_center().rounded(8)
+        .when(on === p.id, (el) => el.bg(t.accent + '24'))
         .text_color(on === p.id ? t.accent : t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(on === p.id ? t.accent : t.foreground))
         .tooltip({ files: tr('Files'), git: tr('Git'), agent: tr('Agent'), db: tr('DB') }[p.id])
         .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); this.drag = { id: p.id, at: Date.now() } })
@@ -136,14 +139,13 @@ export class PanelTabs {
           cx.notify()
         })
         .on_click(() => showPanel(p.id))
-        .child(icon(RAIL_ICONS[p.id], 18))
-        .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().absolute().top(8).right(9).size(6).rounded_full().bg(t.blocked)))
-        .when(on === p.id, (el) => el.child(div().absolute().top(8).bottom(8).left(0).w(2).rounded(1).bg(t.accent)))))
+        .child(icon(RAIL_ICONS[p.id], 17))
+        .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().absolute().top(3).right(3).size(6).rounded_full().bg(t.blocked)))))
       .child(div().flex_1())
       .child(iconButton(t, 'rtabs-hide', 'panel-right', tr('Hide panel'), () => toggle('deck-right'), { on: true }))
       .when(Boolean(window()?.buttons), (el) => el.child(v_flex().gap(2).items_center()
         .child(iconButton(t, 'win-min', 'min', tr('Minimize'), () => run('window.minimize')))
         .child(iconButton(t, 'win-max', 'max', window()?.maximized ? tr('Restore') : tr('Maximize'), () => run('window.maximize')))
-        .child(iconButton(t, 'win-close', 'x', tr('Close window'), () => run('window.close')))))
+        .child(iconButton(t, 'win-close', 'x', tr('Close window'), () => run('window.close'))))))
   }
 }
