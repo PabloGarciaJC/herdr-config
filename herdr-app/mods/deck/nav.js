@@ -32,6 +32,40 @@ export const shown = (id) => {
   return Boolean(n) && !n.hidden
 }
 
+const CENTER_MIN = 320 // what the terminals keep when the window is narrow
+const RIGHT_MIN = 360
+let wantedRight = null // { want, set }: the width the panel had before the window got too narrow for it
+
+/** The widest the right panel can be in this window: the window minus the sidebar and some room for the terminals. */
+export function rightMax() {
+  const vw = globalThis.window?.viewport_size?.()?.width
+  if (!vw) return Infinity
+  const left = shown('deck-left') ? (findNode(layout(), 'deck-left')?.size?.px ?? 0) : 0
+  return Math.max(RIGHT_MIN, Math.floor(vw / (settings().zoom ?? 1) - left - CENTER_MIN))
+}
+
+/** The width the right panel should have now, or null when it fits: narrower when the window shrank, its own width again when there is room. */
+export function rightFit() {
+  if (!shown('deck-right')) return null
+  const px = findNode(layout(), 'deck-right')?.size?.px
+  if (!px) return null
+  if (wantedRight && px !== wantedRight.set) wantedRight = null // the person resized it: that width wins
+  const max = rightMax()
+  if (px > max) return max
+  if (wantedRight && px < wantedRight.want && px < max) return Math.min(wantedRight.want, max)
+  return null
+}
+
+/** Resizes the right panel to `rightFit()` (from a timer, never from render). */
+export function fitRight(px) {
+  const cur = findNode(layout(), 'deck-right')?.size?.px
+  if (!px || !cur) return
+  if (!wantedRight) wantedRight = { want: cur, set: px }
+  else wantedRight.set = px
+  if (px >= wantedRight.want) wantedRight = null
+  run('layout.resize', { id: 'deck-right', px })
+}
+
 /** The panel page on show, or null when the right column is hidden. */
 export function activePanel() {
   const root = layout()

@@ -3,7 +3,7 @@ import { div } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { agents, exec, watchFolder, window, checking } from 'herdr'
 import { palette, MONO, iconButton, windowButtons, tr, load, save } from './ui.js'
-import { PANELS, enabledPanels, activePanel, showPanel, toggle, here } from './nav.js'
+import { PANELS, enabledPanels, activePanel, showPanel, toggle, here, rightFit, fitRight } from './nav.js'
 import { parseStatusZ } from './lib/gitparse.js'
 
 const ORDER_KEY = 'deck.rtabs.order'
@@ -108,6 +108,8 @@ export class PanelTabs {
 
   render(cx) {
     this.sync(cx)
+    const fit = checking() ? null : rightFit() // the window got narrower than the panel (or wide again): fit it, after this pass
+    if (fit && !this.fitQueued) { this.fitQueued = true; cx.timer.after(0, () => { this.fitQueued = false; fitRight(rightFit()) }) }
     const t = palette()
     const on = activePanel()
     // The page on show was switched off in Settings: move to the first one that is left.

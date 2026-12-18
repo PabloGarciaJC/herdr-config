@@ -6,7 +6,7 @@ import { div, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
 import { exec, hc, focused, home, writeTextFile, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
-import { activePanel, findNode, here } from './nav.js'
+import { activePanel, findNode, here, rightMax } from './nav.js'
 import { shellQuote, myCnf } from './lib/sshhost.js'
 import { remote, pollRemote, sshOpts } from './remote.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
@@ -1333,7 +1333,7 @@ export class Db {
   toggleZoom(cx) {
     if (!this.zoomed) {
       this.prevPx = findNode(layout(), 'deck-right')?.size?.px ?? null
-      run('layout.resize', { id: 'deck-right', px: ZOOM_PX })
+      run('layout.resize', { id: 'deck-right', px: Math.min(ZOOM_PX, rightMax()) })
     } else {
       run('layout.resize', { id: 'deck-right', px: this.prevPx && this.prevPx < ZOOM_PX ? this.prevPx : 543 })
     }
