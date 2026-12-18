@@ -447,14 +447,21 @@ export class Git {
     this.loadCompare(cx)
     const c = this.cmp
     // Two lines, so a narrow panel shows everything: the branches compared, then the counts.
-    const line1 = h_flex().h(30).flex_none().px(12).gap(8).items_center().font_family(MONO).text_size(11.5)
-      .child(div().min_w(0).truncate().text_color(t.fg2).child(this.info.branch))
-      .child(div().text_color(t.dim).child(tr('vs')))
-      .child(h_flex().id('g-cmp-base').h(22).px(8).gap(5).items_center().rounded(6).border_1().border_color(t.line2).bg(t.raised).cursor_pointer()
+    // Laid on the same grid as the columns: this branch and «vs» over the left one, the base picker over the right one.
+    let fold = null // the expand/collapse-all button, once the tree is known
+    const mkHead = () => v_flex().flex_none().border_b(1).border_color(t.border)
+      .child(h_flex().h(30).flex_none().pr(12).items_center().font_family(MONO).text_size(11.5)
+        .child(h_flex().flex_1().min_w(0).pl(10).pr(8).gap(8).items_center()
+          .child(div().min_w(0).truncate().text_color(t.fg2).child(this.info.branch))
+          .child(div().flex_1())
+          .child(div().flex_none().text_color(t.dim).child(tr('vs'))))
+        .child(div().w(1).h_full().flex_none())
+        .child(h_flex().flex_1().min_w(0).pl(10).pr(8).items_center()
+          .child(h_flex().id('g-cmp-base').h(22).px(8).gap(5).items_center().rounded(6).border_1().border_color(t.line2).bg(t.raised).cursor_pointer()
         .hover((st) => st.bg(t.hover)).tooltip(tr('Pick the branch to compare with'))
         .on_click(() => this.baseMenu())
-        .child(icon('branch', 12).text_color(t.accent)).child(div().max_w(180).truncate().text_color(t.fg2).child(c?.base ?? cmpBase())).child(div().text_color(t.dim).child('▾')))
-    const mkHead = () => v_flex().flex_none().border_b(1).border_color(t.border).child(line1)
+        .child(icon('branch', 12).text_color(t.accent)).child(div().max_w(180).truncate().text_color(t.fg2).child(c?.base ?? cmpBase())).child(div().text_color(t.dim).child('▾'))))
+        .child(h_flex().w(44).flex_none().pr(4).justify_end().when(Boolean(fold), (el) => el.child(fold))))
     if (!c?.files) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, tr('Comparing…'), 12)))
     if (c.error) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, c.error, 12)))
     // Building the tree of thousands of files costs ~20 ms: rebuilt only when files, filter, view or folds change.
@@ -479,11 +486,10 @@ export class Git {
     }
     const { list: files, add, del, keys, rows } = this.cmpView
     const allShut = keys.length > 0 && keys.every((k) => this.folded.has(k))
-    line1.child(div().flex_1())
-      .when(keys.length > 0, (el) => el.child(div().id('g-cmp-fold').px(4).text_color(t.accent).cursor_pointer().hover((st) => st.bg(t.hover))
+    if (keys.length > 0) fold = div().id('g-cmp-fold').px(4).text_color(t.accent).cursor_pointer().hover((st) => st.bg(t.hover))
         .tooltip(allShut ? tr('Expand all') : tr('Collapse all'))
         .on_click((_e, cx) => { if (allShut) for (const k of keys) this.folded.delete(k); else for (const k of keys) this.folded.add(k); this.foldRev = (this.foldRev ?? 0) + 1; cx.notify() })
-        .child(allShut ? '⊞' : '⊟')))
+        .child(allShut ? '⊞' : '⊟')
     if (!files.length) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, q ? tr('No file matches.') : tr('No differences with {base}.', { base: c.base }), 12)))
     // Thousands of files: a virtual list, which takes the clicks (its rows can't register handlers).
     const keyOf = (r) => (r.dir ? `d:${r.key}` : `f:${r.file.path}`)
