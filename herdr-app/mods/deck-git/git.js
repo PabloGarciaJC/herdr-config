@@ -487,12 +487,12 @@ export class Git {
     if (!files.length) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, q ? tr('No file matches.') : tr('No differences with {base}.', { base: c.base }), 12)))
     // Thousands of files: a virtual list, which takes the clicks (its rows can't register handlers).
     const keyOf = (r) => (r.dir ? `d:${r.key}` : `f:${r.file.path}`)
-    const titles = h_flex().h(26).flex_none().border_b(1).border_color(t.border).font_family(MONO).text_size(11).text_color(t.muted)
+    const titles = h_flex().h(26).flex_none().pr(12).border_b(1).border_color(t.border).font_family(MONO).text_size(11).text_color(t.muted)
       // Each side carries its own number: the lines it adds (green) or takes away (red).
-      .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().child(this.info.branch))
+      .child(h_flex().flex_1().min_w(0).pl(10).pr(8).gap(6).items_center().child(icon('branch', 11).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().child(this.info.branch))
         .child(div().flex_1()).child(div().flex_none().text_color(t.add).child(`+${add}`)))
       .child(div().w(1).h_full().bg(t.border))
-      .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().child(c.base))
+      .child(h_flex().flex_1().min_w(0).pl(10).pr(8).gap(6).items_center().child(icon('branch', 11).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().child(c.base))
         .child(div().flex_1()).child(div().flex_none().text_color(t.del).child(`−${del}`)))
       .child(div().w(44).flex_none())
     return v_flex().size_full().min_h(0).child(mkHead()).child(titles)
