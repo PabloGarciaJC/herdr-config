@@ -446,18 +446,21 @@ export class Git {
   compare(t, cx) {
     this.loadCompare(cx)
     const c = this.cmp
-    const head = h_flex().h(34).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).font_family(MONO).text_size(11.5)
-      .child(div().text_color(t.fg2).child(this.info.branch))
+    // Two lines, so a narrow panel shows everything: the branches compared, then the counts.
+    const line1 = h_flex().h(30).flex_none().px(12).gap(8).items_center().font_family(MONO).text_size(11.5)
+      .child(div().min_w(0).truncate().text_color(t.fg2).child(this.info.branch))
       .child(div().text_color(t.dim).child(tr('vs')))
       .child(h_flex().id('g-cmp-base').h(22).px(8).gap(5).items_center().rounded(6).border_1().border_color(t.line2).bg(t.raised).cursor_pointer()
         .hover((st) => st.bg(t.hover)).tooltip(tr('Pick the branch to compare with'))
         .on_click(() => this.baseMenu())
         .child(icon('branch', 12).text_color(t.accent)).child(div().max_w(180).truncate().text_color(t.fg2).child(c?.base ?? cmpBase())).child(div().text_color(t.dim).child('▾')))
+    const line2 = h_flex().h(26).flex_none().px(12).pb(4).gap(8).items_center().font_family(MONO).text_size(11.5)
       .when(Boolean(c?.files?.length) || c?.ahead > 0, (el) => el.child(div().text_color(t.muted).tooltip(tr('commits only in {a} / only in {b}', { a: this.info.branch, b: c.base }))
         .child(`↑${c.ahead} ↓${c.behind}`)))
       .child(div().flex_1())
-    if (!c?.files) return v_flex().size_full().child(head).child(div().p(20).child(mono(t, tr('Comparing…'), 12)))
-    if (c.error) return v_flex().size_full().child(head).child(div().p(20).child(mono(t, c.error, 12)))
+    const mkHead = () => v_flex().flex_none().border_b(1).border_color(t.border).child(line1).child(line2)
+    if (!c?.files) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, tr('Comparing…'), 12)))
+    if (c.error) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, c.error, 12)))
     // Building the tree of thousands of files costs ~20 ms: rebuilt only when files, filter, view or folds change.
     const q = this.q.trim().toLowerCase()
     if (this.cmpQ?.files !== c.files || this.cmpQ.q !== q) {
@@ -480,12 +483,12 @@ export class Git {
     }
     const { list: files, add, del, keys, rows } = this.cmpView
     const allShut = keys.length > 0 && keys.every((k) => this.folded.has(k))
-    head.child(div().text_color(t.dim).child(`${tr('{n} files', { n: files.length })} · `)).child(div().text_color(t.done).child(`+${add}`)).child(div().text_color(t.blocked).child(`−${del}`))
+    line2.child(div().text_color(t.dim).child(`${tr('{n} files', { n: files.length })} · `)).child(div().text_color(t.done).child(`+${add}`)).child(div().text_color(t.blocked).child(`−${del}`))
       .when(keys.length > 0, (el) => el.child(div().id('g-cmp-fold').px(4).text_color(t.accent).cursor_pointer().hover((st) => st.bg(t.hover))
         .tooltip(allShut ? tr('Expand all') : tr('Collapse all'))
         .on_click((_e, cx) => { if (allShut) for (const k of keys) this.folded.delete(k); else for (const k of keys) this.folded.add(k); this.foldRev = (this.foldRev ?? 0) + 1; cx.notify() })
         .child(allShut ? '⊞' : '⊟')))
-    if (!files.length) return v_flex().size_full().child(head).child(div().p(20).child(mono(t, q ? tr('No file matches.') : tr('No differences with {base}.', { base: c.base }), 12)))
+    if (!files.length) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, q ? tr('No file matches.') : tr('No differences with {base}.', { base: c.base }), 12)))
     // Thousands of files: a virtual list, which takes the clicks (its rows can't register handlers).
     const keyOf = (r) => (r.dir ? `d:${r.key}` : `f:${r.file.path}`)
     const titles = h_flex().h(26).flex_none().border_b(1).border_color(t.border).font_family(MONO).text_size(11).text_color(t.muted)
@@ -493,7 +496,7 @@ export class Git {
       .child(div().w(1).h_full().bg(t.border))
       .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).text_color(t.accent)).child(div().truncate().child(c.base)))
       .child(div().w(44).flex_none())
-    return v_flex().size_full().min_h(0).child(head).child(titles)
+    return v_flex().size_full().min_h(0).child(mkHead()).child(titles)
       .child(v_flex().flex_1().min_h(0).relative()
         .child(uniform_list('g-cmp', rows.length, (i) => keyOf(rows[i]), (range) => rows.slice(range.start, range.end)
           .map((r) => this.compareRow(t, r, this.tree)))
