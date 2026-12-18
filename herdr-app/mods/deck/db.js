@@ -6,7 +6,7 @@ import { div, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
 import { exec, hc, focused, home, writeTextFile, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
 import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
-import { activePanel, findNode } from './nav.js'
+import { activePanel, findNode, here } from './nav.js'
 import { shellQuote, myCnf } from './lib/sshhost.js'
 import { remote, pollRemote, sshOpts } from './remote.js'
 import { buildInsert, buildUpdate, buildDelete, whereRow, statementKind, buildChangeColumn, buildAddColumn, buildDropColumn, buildRenameTable, buildMoveTables } from './lib/sqlbuild.js'
@@ -124,6 +124,17 @@ const MYSQL_SH = 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -B --default-cha
 const serverMysql = (db, sql, cap) => `mysql -B --default-character-set=utf8mb4 -D ${shellQuote(db)} -e ${shellQuote(sql)} 2>&1 | head -n ${cap}`
 // The database last opened on each server, so connecting opens it again.
 const SERVER_DB_KEY = 'db.serverDb'
+const FOLDER_KEY = 'db.byFolder' // { '<where>|<folder>': { container, db, table } }: what was open in each folder
+const FOLDER_MAX = 200
+
+/** The remembered entry for `folder` or its nearest parent folder, or null. */
+export function folderMemory(mem, where, folder) {
+  for (let f = String(folder || ''); f; f = f.slice(0, Math.max(0, f.lastIndexOf('/')))) {
+    if (mem[`${where}|${f}`]) return mem[`${where}|${f}`]
+    if (f === '/') break
+  }
+  return null
+}
 // Runs on the server with the new ~/.my.cnf on stdin: keeps the old one as ~/.my.cnf.bak, only the user can read it.
 const SAVE_CNF_SH = 'umask 077; [ -f ~/.my.cnf ] && cp -p ~/.my.cnf ~/.my.cnf.bak; cat > ~/.my.cnf.new && mv -f ~/.my.cnf.new ~/.my.cnf && chmod 600 ~/.my.cnf'
 
@@ -275,6 +286,8 @@ export class Db {
     this.history = load(HISTORY_KEY, [])
     this.showHistory = false
     this.wrap = load(WRAP_KEY, false)
+    this.folder = null // '<where>|<folder>' the panel last followed (local machine or ssh server + the terminal's folder)
+    this.pending = null // { db, table } to open once the folder's container lists its databases
     this.serverEdit = false // edits allowed (Allow editing), here or on the connected server: off at start and on every change of server
     this.writeAsk = null // { sql, host, resolve, reject }: a server write waiting for the person to confirm it
     this.editMode = false // writes are off; the header pencil that turned them on was removed (user), so the DB tab is read-only
@@ -333,6 +346,54 @@ export class Db {
   syncRemote(cx) {
     const host = remote()?.host ?? null
     if (host !== this.server) this.useServer(cx, host)
+    this.followFolder(cx)
+  }
+
+  /** Where the panel is: the ssh server or this machine, plus the terminal's folder. */
+  where() {
+    if (this.server) return { where: `ssh:${this.server}`, folder: remote()?.cwd ?? '' }
+    return { where: `local:${this.machine ?? ''}`, folder: here()?.cwd ?? '' }
+  }
+
+  /** The terminal went to another folder: open what was open there last time (or the folder's own container). */
+  followFolder(cx) {
+    if (this.busy || this.prompt || this.writeAsk || this.inline || this.form || this.colEdit || this.renameT || this.renameD) return
+    const { where, folder } = this.where()
+    if (!folder) return
+    const key = `${where}|${folder}`
+    if (key === this.folder) return
+    if (!this.server && !this.containers) return // the containers are not listed yet
+    this.folder = key
+    const m = folderMemory(load(FOLDER_KEY, {}), where, folder)
+    let container = this.container
+    if (!this.server) {
+      const own = this.all.find((c) => c.running && c.dir && (folder === c.dir || folder.startsWith(`${c.dir}/`)))?.name
+      container = m?.container && this.containers.includes(m.container) ? m.container : (own ?? this.container)
+    }
+    const want = { db: m?.db ?? null, table: m?.table ?? null }
+    if (container === this.container && (!want.db || (want.db === this.db && want.table === this.table))) return
+    if (container !== this.container) { this.container = container; this.dbs = null }
+    if (want.db && want.db === this.db && this.tables) { // same database: only the table changes
+      if (want.table !== this.table) { if (want.table && this.tables.some((x) => x.name === want.table)) this.pickTable(cx, want.table, false); else { this.closeTable(); cx.notify() } }
+      return
+    }
+    this.closeDb()
+    this.pending = want
+    this.refresh(cx)
+  }
+
+  /** Writes what is open now as this folder's choice. */
+  rememberFolder() {
+    const { where, folder } = this.where()
+    if (!folder) return
+    const mem = load(FOLDER_KEY, {})
+    const key = `${where}|${folder}`
+    delete mem[key]
+    mem[key] = { container: this.server ? null : this.container, db: this.db, table: this.table }
+    const keys = Object.keys(mem)
+    for (const k of keys.slice(0, Math.max(0, keys.length - FOLDER_MAX))) delete mem[k]
+    save(FOLDER_KEY, mem)
+    this.folder = key
   }
 
   useServer(cx, host) {
@@ -443,6 +504,9 @@ export class Db {
           const t = await this.query('information_schema', DB_LIST_SQL)
           this.dbs = t.rows.map((r) => ({ name: r[0], mb: r[1], tables: r[2] }))
           if (this.db && !this.dbs.some((d) => d.name === this.db)) this.closeDb()
+          const pend = this.pending
+          this.pending = null
+          if (pend?.db && !this.db && this.dbs.some((d) => d.name === pend.db)) { this.db = pend.db; this.schemaStale = true }
           if (this.server && !this.db) { // on a server: open the one used last there, or the only one
             const last = load(SERVER_DB_KEY, {})[this.server]
             const pick = this.dbs.find((d) => d.name === last)?.name ?? (this.dbs.length === 1 ? this.dbs[0].name : null)
@@ -450,6 +514,7 @@ export class Db {
           }
           if (this.db) await this.loadTables()
           if (this.db && this.schemaStale) { this.schemaStale = false; await this.loadSchema() }
+          if (pend?.table && this.db === pend.db && !this.table && this.tables?.some((x) => x.name === pend.table)) this.pickTable(cx, pend.table, false)
         } else {
           this.dbs = []
         }
@@ -562,6 +627,7 @@ export class Db {
     this.container = name
     this.dbs = null
     this.closeDb()
+    this.rememberFolder()
     this.refresh(cx)
   }
 
@@ -569,6 +635,7 @@ export class Db {
     this.closeDb()
     this.db = name
     if (this.server) save(SERVER_DB_KEY, { ...load(SERVER_DB_KEY, {}), [this.server]: name })
+    this.rememberFolder()
     cx.notify()
     cx.spawn(async (cx) => {
       try {
@@ -581,12 +648,13 @@ export class Db {
     })
   }
 
-  pickTable(cx, name) {
+  pickTable(cx, name, remember = true) {
     this.closeTable()
     this.custom = null
     this.resetSearch()
     this.table = name
     this.tab = 'data'
+    if (remember) this.rememberFolder()
     this.loadData(cx)
   }
 
@@ -1368,7 +1436,7 @@ export class Db {
       .when(this.serverEdit && Boolean(this.table) && !this.custom && this.tab === 'structure', (el) => el.child(button(t, 'db-col-new', `+ ${tr('Column')}`, (cx) => this.startColAdd(cx), { on: true, disabled: !this.tstruct?.columns })))
       .child(iconButton(t, 'db-wrap', 'wrap', tr('Wrap cells'), (_e, cx) => this.toggleWrap(cx), { on: this.wrap, size: 24, glyph: 14 }))
       .child(iconButton(t, 'db-csv', 'save', tr('Save as CSV'), (_e, cx) => this.exportCsv(cx), { disabled: !this.shownSql() || Boolean(this.busy), size: 24, glyph: 14 }))
-      .child(button(t, 'db-table-close', '✕', (cx) => { if (this.custom) this.custom = null; else this.closeTable(); cx.notify() }))
+      .child(button(t, 'db-table-close', '✕', (cx) => { if (this.custom) this.custom = null; else { this.closeTable(); this.rememberFolder() } cx.notify() }))
     if (this.custom) return card(t, '03', `${this.db} · ${tr('Result')}`, right, v_flex().gap(8).child(inputBox(t, this.rowFilter)).child(this.resultView(t)))
     let body
     if (this.tab === 'structure') {
