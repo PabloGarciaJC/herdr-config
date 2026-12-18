@@ -454,11 +454,7 @@ export class Git {
         .hover((st) => st.bg(t.hover)).tooltip(tr('Pick the branch to compare with'))
         .on_click(() => this.baseMenu())
         .child(icon('branch', 12).text_color(t.accent)).child(div().max_w(180).truncate().text_color(t.fg2).child(c?.base ?? cmpBase())).child(div().text_color(t.dim).child('▾')))
-    const line2 = h_flex().h(26).flex_none().px(12).pb(4).gap(8).items_center().font_family(MONO).text_size(11.5)
-      .when(Boolean(c?.files?.length) || c?.ahead > 0, (el) => el.child(div().text_color(t.muted).tooltip(tr('commits only in {a} / only in {b}', { a: this.info.branch, b: c.base }))
-        .child(`↑${c.ahead} ↓${c.behind}`)))
-      .child(div().flex_1())
-    const mkHead = () => v_flex().flex_none().border_b(1).border_color(t.border).child(line1).child(line2)
+    const mkHead = () => v_flex().flex_none().border_b(1).border_color(t.border).child(line1)
     if (!c?.files) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, tr('Comparing…'), 12)))
     if (c.error) return v_flex().size_full().child(mkHead()).child(div().p(20).child(mono(t, c.error, 12)))
     // Building the tree of thousands of files costs ~20 ms: rebuilt only when files, filter, view or folds change.
@@ -483,7 +479,7 @@ export class Git {
     }
     const { list: files, add, del, keys, rows } = this.cmpView
     const allShut = keys.length > 0 && keys.every((k) => this.folded.has(k))
-    line2.child(div().text_color(t.dim).child(`${tr('{n} files', { n: files.length })} · `)).child(div().text_color(t.done).child(`+${add}`)).child(div().text_color(t.blocked).child(`−${del}`))
+    line1.child(div().flex_1())
       .when(keys.length > 0, (el) => el.child(div().id('g-cmp-fold').px(4).text_color(t.accent).cursor_pointer().hover((st) => st.bg(t.hover))
         .tooltip(allShut ? tr('Expand all') : tr('Collapse all'))
         .on_click((_e, cx) => { if (allShut) for (const k of keys) this.folded.delete(k); else for (const k of keys) this.folded.add(k); this.foldRev = (this.foldRev ?? 0) + 1; cx.notify() })
@@ -492,9 +488,12 @@ export class Git {
     // Thousands of files: a virtual list, which takes the clicks (its rows can't register handlers).
     const keyOf = (r) => (r.dir ? `d:${r.key}` : `f:${r.file.path}`)
     const titles = h_flex().h(26).flex_none().border_b(1).border_color(t.border).font_family(MONO).text_size(11).text_color(t.muted)
-      .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).text_color(t.accent)).child(div().truncate().child(this.info.branch)))
+      // Each side carries its own numbers: commits only on it, and the lines it adds (green) or takes away (red).
+      .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().child(this.info.branch))
+        .child(div().flex_1()).child(div().flex_none().tooltip(tr('commits only in {a}', { a: this.info.branch })).child(`↑${c.ahead}`)).child(div().flex_none().text_color(t.add).child(`+${add}`)))
       .child(div().w(1).h_full().bg(t.border))
-      .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).text_color(t.accent)).child(div().truncate().child(c.base)))
+      .child(h_flex().flex_1().min_w(0).px(10).gap(6).items_center().child(icon('branch', 11).flex_none().text_color(t.accent)).child(div().min_w(0).truncate().child(c.base))
+        .child(div().flex_1()).child(div().flex_none().tooltip(tr('commits only in {a}', { a: c.base })).child(`↓${c.behind}`)).child(div().flex_none().text_color(t.del).child(`−${del}`)))
       .child(div().w(44).flex_none())
     return v_flex().size_full().min_h(0).child(mkHead()).child(titles)
       .child(v_flex().flex_1().min_h(0).relative()
