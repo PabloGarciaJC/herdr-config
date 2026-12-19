@@ -11,7 +11,6 @@ import { toggle } from './nav.js'
 import { osKind } from './lib/format.js'
 import { ordered, dragOver } from './lib/order.js'
 
-const PLAIN_BRANCHES = new Set(['main', 'master'])
 
 const spaceMenu = (id) => openOverlay({ mod: 'sheet-side', kind: 'popup', width: 216, height: 260, props: { menu: 'space', space: id } })
 const machineMenu = () => openOverlay({ mod: 'sheet-side', kind: 'popup', width: 220, height: 320, props: { menu: 'machines' } })
@@ -199,7 +198,6 @@ export class Spaces {
   }
 
   row(t, s, ids) {
-    const branch = s.branch && !PLAIN_BRANCHES.has(s.branch) ? s.branch : null
     const machine = s.machine ?? null
     return h_flex().id(`sp-${s.id}`).h(30).mx(6).pl(8).pr(8).gap(10).items_center().rounded(6).cursor_pointer()
       .bg(s.active ? t.selected : '#00000000').hover((st) => st.bg(s.active ? t.selected : t.hover))
@@ -212,7 +210,6 @@ export class Spaces {
       .on_mouse_down('right', () => spaceMenu(s.id))
       .child(spaceMark(s, 16))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(s.active ? t.foreground : t.fg2).child(s.name))
-      .when(Boolean(branch), (el) => el.child(div().max_w(96).truncate().font_family(MONO).text_size(10.5).text_color(t.dim).child(branch)))
       .when(Boolean(s.status) && s.status !== 'idle', (el) => el.child(dot(t, s.status, 7)))
   }
 }
