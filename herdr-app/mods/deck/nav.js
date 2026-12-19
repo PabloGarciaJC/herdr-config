@@ -34,7 +34,8 @@ export const shown = (id) => {
 
 const CENTER_MIN = 320 // what the terminals keep when the window is narrow
 const RIGHT_MIN = 360
-const RAIL_PX = 56 // the page rail, fixed on the window's right edge outside the panel
+const RAIL_PX = 56 // the page rail: all the right column keeps while the panel is closed
+let openPx = null // the right column's width before the panel was closed
 let wantedRight = null // { want, set }: the width the panel had before the window got too narrow for it
 
 /** The widest the right panel can be in this window: the window minus the sidebar and some room for the terminals. */
@@ -42,12 +43,12 @@ export function rightMax() {
   const vw = globalThis.window?.viewport_size?.()?.width
   if (!vw) return Infinity
   const left = shown('deck-left') ? (findNode(layout(), 'deck-left')?.size?.px ?? 0) : 0
-  return Math.max(RIGHT_MIN, Math.floor(vw / (settings().zoom ?? 1) - left - RAIL_PX - CENTER_MIN))
+  return Math.max(RIGHT_MIN, Math.floor(vw / (settings().zoom ?? 1) - left - CENTER_MIN))
 }
 
 /** The width the right panel should have now, or null when it fits: narrower when the window shrank, its own width again when there is room. */
 export function rightFit() {
-  if (!shown('deck-right')) return null
+  if (!panelOpen()) return null
   const px = findNode(layout(), 'deck-right')?.size?.px
   if (!px) return null
   if (wantedRight && px !== wantedRight.set) wantedRight = null // the person resized it: that width wins
@@ -70,7 +71,7 @@ export function fitRight(px) {
 /** The panel page on show, or null when the right column is hidden. */
 export function activePanel() {
   const root = layout()
-  if (findNode(root, 'deck-right')?.hidden) return null
+  if (findNode(root, 'deck-rpanel')?.hidden) return null
   const node = findNode(root, 'deck-panel')?.active
   return PANELS.find((p) => p.node === node)?.id ?? 'files'
 }
@@ -79,7 +80,26 @@ export function showPanel(id) {
   const p = PANELS.find((x) => x.id === id)
   if (!p) return
   run('layout.select', { stack: 'deck-panel', child: p.node })
-  run('layout.show', { id: 'deck-right' })
+  if (!panelOpen()) togglePanel()
+}
+
+/** Whether the right panel is open; closed, its column keeps only the page rail. */
+export const panelOpen = () => shown('deck-right') && shown('deck-rpanel')
+
+/** Opens or closes the right panel. The rail stays: closing hides the panel and its top bar and narrows the column to the rail. */
+export function togglePanel() {
+  if (!shown('deck-right')) run('layout.show', { id: 'deck-right' })
+  if (panelOpen()) {
+    const px = findNode(layout(), 'deck-right')?.size?.px
+    if (px && px > RAIL_PX) openPx = px
+    run('layout.hide', { id: 'deck-rpanel' })
+    run('layout.hide', { id: 'deck-rhead' })
+    run('layout.resize', { id: 'deck-right', px: RAIL_PX })
+  } else {
+    run('layout.show', { id: 'deck-rpanel' })
+    run('layout.show', { id: 'deck-rhead' })
+    run('layout.resize', { id: 'deck-right', px: Math.min(openPx ?? 543, rightMax()) })
+  }
 }
 
 export const toggle = (id) => run('layout.toggle', { id })

@@ -3,7 +3,7 @@ import { div } from 'gpui-kit'
 import { h_flex, ScrollHandle } from 'gpui-base'
 import { spaces, panes, agents, machines, shared, run, openOverlay, nextCommand, checking, window } from 'herdr'
 import { palette, MONO, icon, dot, lightsRoom, windowButtons, tr } from './ui.js'
-import { boardActive, boardOpen, needsLayoutAccentSync, onBoardStage, selectTab, shown, showBoard, showMain, showPanel, syncLayoutAccent, toggle } from './nav.js'
+import { boardActive, boardOpen, needsLayoutAccentSync, onBoardStage, selectTab, shown, showBoard, showMain, showPanel, syncLayoutAccent, toggle, panelOpen, togglePanel } from './nav.js'
 import { newMenuSpec } from './newmenu.js'
 import { BROWSER_TABS, browserTabKey, openBrowserTab } from './browser.js'
 import { reconcileNewTabs } from './lib/order.js'
@@ -60,7 +60,7 @@ export class Tabs {
         if (c === 'files' || c === 'git' || c === 'agent') showPanel(c)
         else if (c === 'browser') openBrowserTab()
         else if (c === 'left') toggle('deck-left')
-        else if (c === 'right') toggle('deck-right')
+        else if (c === 'right') togglePanel()
         cx.notify()
       }
     })
@@ -143,7 +143,7 @@ export class Tabs {
     const hasBlocked = agents().some((a) => a.status === 'blocked')
     const stop = (_e, cx) => cx.stop_propagation()
     const showLeft = !shown('deck-left')
-    const showRight = !shown('deck-right')
+    const showRight = !panelOpen()
     const sideButton = (id, name, tip, onClick) => h_flex().id(id).h_full().px(14).flex_none().items_center().border_color(t.border)
       .text_color(t.accent).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.accent)).tooltip(tip)
       .on_mouse_down('left', stop)
@@ -210,7 +210,7 @@ export class Tabs {
         .on_click(() => openOverlay(newMenuSpec()))
         .child(icon('plus', 13)))
       .child(div().flex_1().h_full())
-      .when(showRight, (el) => el.child(sideButton('tabs-show-right', 'panel-right', tr('Show panel'), () => toggle('deck-right')).border_l(1))
+      .when(showRight, (el) => el.child(sideButton('tabs-show-right', 'panel-right', tr('Show panel'), () => togglePanel()).border_l(1))
         .when(Boolean(window()?.buttons), (el) => el.child(windowButtons(t))))
   }
 }

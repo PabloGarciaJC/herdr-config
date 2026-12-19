@@ -4,7 +4,7 @@ import { h_flex, v_flex } from 'gpui-base'
 import { agents, exec, watchFolder, window, checking, run, openOverlay } from 'herdr'
 import { palette, MONO, iconButton, icon, windowButtons, tr, load, save } from './ui.js'
 import { deckSettingsSpec } from './settings.js'
-import { PANELS, enabledPanels, activePanel, showPanel, toggle, here, rightFit, fitRight } from './nav.js'
+import { PANELS, enabledPanels, activePanel, showPanel, togglePanel, here, rightFit, fitRight } from './nav.js'
 import { parseStatusZ } from './lib/gitparse.js'
 
 const RAIL_ICONS = { agent: 'agent-bot', files: 'folder', git: 'branch', db: 'database' }
@@ -140,7 +140,7 @@ export class PanelTabs {
           cx.notify()
         })
         // Like an activity bar: the open page's icon hides the panel, any other shows its page.
-        .on_click(() => (on === p.id ? toggle('deck-right') : showPanel(p.id)))
+        .on_click(() => (on === p.id ? togglePanel() : showPanel(p.id)))
         .child(icon(RAIL_ICONS[p.id], 17))
         .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().absolute().top(3).right(3).size(6).rounded_full().bg(t.blocked)))))
       )
@@ -156,7 +156,7 @@ export class PanelHead {
       .child(iconButton(t, 'rhead-settings', 'settings', tr('Settings'), () => run('app.settings')))
       .child(iconButton(t, 'rhead-deck', 'sliders', tr('Deck settings'), () => openOverlay(deckSettingsSpec())))
       .child(div().w(1).h(18).mx(4).bg(t.border))
-      .child(iconButton(t, 'rhead-hide', 'panel-right', tr('Hide panel'), () => toggle('deck-right'), { on: true }))
+      .child(iconButton(t, 'rhead-hide', 'panel-right', tr('Hide panel'), () => togglePanel(), { on: true }))
       .when(Boolean(window()?.buttons), (el) => el.child(windowButtons(t)))
   }
 }
