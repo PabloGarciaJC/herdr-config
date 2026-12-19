@@ -143,7 +143,7 @@ export class Tabs {
     const hasBlocked = agents().some((a) => a.status === 'blocked')
     const stop = (_e, cx) => cx.stop_propagation()
     const showLeft = !shown('deck-left')
-    const showRight = !panelOpen() // closed, the right column is only the rail: the tab bar carries the panel and window buttons
+    const showRight = !shown('deck-rhead') // the top bar's corner carries the panel and window buttons
     const sideButton = (id, name, tip, onClick) => h_flex().id(id).h_full().px(14).flex_none().items_center().border_color(t.border)
       .text_color(t.accent).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.accent)).tooltip(tip)
       .on_mouse_down('left', stop)

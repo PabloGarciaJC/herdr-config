@@ -171,110 +171,128 @@
               "resizable": false
             },
             {
-              "id": "deck-center",
+              "id": "deck-main",
               "type": "column",
+              "resizable": false,
               "children": [
                 {
-                  "id": "deck-tabs",
-                  "type": "block",
-                  "content": {
-                    "mod": "deck",
-                    "props": {
-                      "part": "tabs"
-                    }
-                  },
+                  "id": "deck-top",
+                  "type": "row",
                   "size": {
                     "px": 40
                   },
-                  "window_drag": true
-                },
-                {
-                  "id": "deck-stage",
-                  "type": "stack",
+                  "resizable": false,
                   "children": [
                     {
-                      "id": "main",
-                      "type": "block",
-                      "content": {
-                        "tab": "active",
-                        "pane": {
-                          "header": {
-                            "content": {
-                              "mod": "deck",
-                              "props": {
-                                "part": "pane"
-                              }
-                            },
-                            "height": 32
-                          },
-                          "background": "background",
-                          "border": {
-                            "width": 1,
-                            "color": "border"
-                          },
-                          "focus": {
-                            "width": 1,
-                            "color": "#3a4a1c"
-                          },
-                          "veil": 0.11999999731779099,
-                          "corners": {
-                            "radii": [
-                              8,
-                              8,
-                              8,
-                              8
-                            ],
-                            "outside": "canvas"
-                          },
-                          "gap": 8,
-                          "lone": true
-                        }
-                      },
-                      "background": "canvas",
-                      "padding": 8
-                    },
-                    {
-                      "id": "deck-board",
+                      "id": "deck-tabs",
                       "type": "block",
                       "content": {
                         "mod": "deck",
                         "props": {
-                          "part": "board"
+                          "part": "tabs"
                         }
                       },
-                      "background": "canvas",
-                      "padding": 8
+                      "size": {
+                        "weight": 1
+                      },
+                      "window_drag": true
+                    },
+                    {
+                      "id": "deck-rhead",
+                      "type": "block",
+                      "content": {
+                        "mod": "deck",
+                        "props": {
+                          "part": "rhead"
+                        }
+                      },
+                      "size": {
+                        "px": 232
+                      },
+                      "window_drag": true,
+                      "resizable": false
                     }
-                  ],
-                  "active": "main"
-                }
-              ],
-              "resizable": false
-            },
-            {
-              "id": "deck-right",
-              "type": "column",
-              "children": [
-                {
-                  "id": "deck-rhead",
-                  "type": "block",
-                  "content": {
-                    "mod": "deck",
-                    "props": {
-                      "part": "rhead"
-                    }
-                  },
-                  "size": {
-                    "px": 40
-                  },
-                  "window_drag": true
+                  ]
                 },
                 {
-                  "id": "deck-sidebody",
+                  "id": "deck-lower",
                   "type": "row",
+                  "divider": {
+                    "width": 1,
+                    "color": "border",
+                    "hover": "accent",
+                    "active": "accent"
+                  },
                   "children": [
                     {
-                      "id": "deck-rpanel",
+                      "id": "deck-center",
+                      "type": "column",
+                      "children": [
+                        {
+                          "id": "deck-stage",
+                          "type": "stack",
+                          "children": [
+                            {
+                              "id": "main",
+                              "type": "block",
+                              "content": {
+                                "tab": "active",
+                                "pane": {
+                                  "header": {
+                                    "content": {
+                                      "mod": "deck",
+                                      "props": {
+                                        "part": "pane"
+                                      }
+                                    },
+                                    "height": 32
+                                  },
+                                  "background": "background",
+                                  "border": {
+                                    "width": 1,
+                                    "color": "border"
+                                  },
+                                  "focus": {
+                                    "width": 1,
+                                    "color": "#3a4a1c"
+                                  },
+                                  "veil": 0.11999999731779099,
+                                  "corners": {
+                                    "radii": [
+                                      8,
+                                      8,
+                                      8,
+                                      8
+                                    ],
+                                    "outside": "canvas"
+                                  },
+                                  "gap": 8,
+                                  "lone": true
+                                }
+                              },
+                              "background": "canvas",
+                              "padding": 8
+                            },
+                            {
+                              "id": "deck-board",
+                              "type": "block",
+                              "content": {
+                                "mod": "deck",
+                                "props": {
+                                  "part": "board"
+                                }
+                              },
+                              "background": "canvas",
+                              "padding": 8
+                            }
+                          ],
+                          "active": "main"
+                        }
+                      ],
+                      "resizable": false
+                    },
+                    {
+                      "id": "deck-right",
                       "type": "column",
                       "children": [
                         {
@@ -329,7 +347,13 @@
                           ],
                           "active": "deck-agent"
                         }
-                      ]
+                      ],
+                      "size": {
+                        "px": 543
+                      },
+                      "min": 340,
+                      "max": 1000,
+                      "background": "chrome"
                     },
                     {
                       "id": "deck-rtabs",
@@ -348,13 +372,7 @@
                     }
                   ]
                 }
-              ],
-              "size": {
-                "px": 543
-              },
-              "min": 56,
-              "max": 1056,
-              "background": "chrome"
+              ]
             }
           ],
           "divider": {

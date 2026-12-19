@@ -151,8 +151,6 @@ export class PanelTabs {
 export class PanelHead {
   render(cx) {
     const t = palette()
-    // Closed panel: an empty strip over the rail, so the L stays; its buttons are on the tab bar meanwhile.
-    if (!panelOpen()) return div().id('deck-rhead').size_full().bg(t.chrome).border_b(1).border_color(t.border)
     return h_flex().id('deck-rhead').size_full().px(8).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .child(div().flex_1())
       .child(iconButton(t, 'rhead-settings', 'settings', tr('Settings'), () => run('app.settings')))
