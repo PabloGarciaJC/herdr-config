@@ -143,19 +143,19 @@ export class PanelTabs {
         .on_click(() => (on === p.id ? togglePanel() : showPanel(p.id)))
         .child(icon(RAIL_ICONS[p.id], 17))
         .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().absolute().top(3).right(3).size(6).rounded_full().bg(t.blocked)))))
-      )
+      // At the foot of the rail: herdr's settings and the Deck's.
+      .child(div().flex_1())
+      .child(iconButton(t, 'rail-settings', 'settings', tr('Settings'), () => run('app.settings'), { size: 32, glyph: 16 }))
+      .child(iconButton(t, 'rail-deck', 'sliders', tr('Deck settings'), () => openOverlay(deckSettingsSpec()), { size: 32, glyph: 16 })))
   }
 }
 
-/** The bar over the panel: search, agents that need you, settings, and the panel and window buttons. */
+/** The top bar's corner: the panel and window buttons. */
 export class PanelHead {
   render(cx) {
     const t = palette()
     return h_flex().id('deck-rhead').size_full().px(8).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .child(div().flex_1())
-      .child(iconButton(t, 'rhead-settings', 'settings', tr('Settings'), () => run('app.settings')))
-      .child(iconButton(t, 'rhead-deck', 'sliders', tr('Deck settings'), () => openOverlay(deckSettingsSpec())))
-      .child(div().w(1).h(18).mx(4).bg(t.border))
       .child(iconButton(t, 'rhead-hide', 'panel-right', tr('Hide panel'), () => togglePanel(), { on: panelOpen() }))
       .when(Boolean(window()?.buttons), (el) => el.child(windowButtons(t)))
   }
