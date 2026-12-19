@@ -3,8 +3,8 @@ import { div } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { panes, props, run, home, spaces, window, shared } from 'herdr'
 import { palette, MONO, icon, iconButton, tile, programFor, machineTag, pill, statusLabel, tr } from './ui.js'
-import { agentList, contextOf, rev } from './data.js'
-import { kfmt, machineOf, tildify, duration, num } from './lib/format.js'
+import { agentList, rev } from './data.js'
+import { machineOf, tildify, duration } from './lib/format.js'
 import { BROWSER_TABS, browserTabKey } from './browser.js'
 
 export class PaneHead {
@@ -26,7 +26,6 @@ export class PaneHead {
     const t = palette()
     const machine = machineOf(p.terminal ?? p.pane)
     const agent = p.program?.agent ? agentList().find((a) => a.pane === p.pane) : null
-    const ctx = agent ? contextOf(agent) : null
     // A mod pane (a file or browser opened in a tab): its tab's name and owning space.
     const modOwner = p.mod ? spaces().find((s) => (s.tabs ?? []).some((tb) => tb.id === p.tab)) : null
     const modTab = modOwner?.tabs?.find((tb) => tb.id === p.tab) ?? null
@@ -50,9 +49,6 @@ export class PaneHead {
         .bg(t.accent + '24').text_color(t.accent).text_size(10.5).cursor_pointer().tooltip(tr('Show all panes'))
         .on_click((_e, cx) => { cx.stop_propagation(); run('pane.zoom', { pane: id }) })
         .child(`${tr('ZOOMED')} · ${all.filter((o) => o.tab === p.tab).length}`)))
-      .when(Boolean(ctx), (el) => el.child(div().id(`deck-ctx-${id}`).flex_none().text_color(ctx.used / ctx.window > 0.75 ? t.warn : t.dim)
-        .tooltip(tr('Context used: {used} of {window} tokens', { used: num(ctx.used), window: num(ctx.window) }))
-        .child(`ctx ${kfmt(ctx.used)}/${kfmt(ctx.window)}`)))
       .when(Boolean(st) && st !== 'idle', (el) => el.child(pill(t, st, st === 'working' && agent?.since ? `${statusLabel(st)} · ${duration(Date.now() - agent.since)}` : statusLabel(st), 18)))
       .when(this.hovered || p.focused, (el) => el
         .child(iconButton(t, `deck-sr-${id}`, 'split', tr('Split right'), () => run('pane.split', { direction: 'right', pane: id }), { size: 24, glyph: 14 }))
