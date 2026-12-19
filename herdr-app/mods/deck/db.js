@@ -475,12 +475,10 @@ export class Db {
 
   /** The header, laid out like Git's: chips and buttons on the first line, the folder on the second. */
   headCard(t, { info, many, where } = {}) {
-    const anyMachine = machines().some((m) => m.name !== null)
     const folder = this.server ? (remote()?.cwd ?? '') : (info?.dir ?? here()?.cwd ?? '')
     const withDbs = Boolean(this.dbs)
     return v_flex().flex_none().px(12).pt(12).child(v_flex().rounded(10).border_1().border_color(t.border).bg(t.panel2)
       .child(h_flex().h(40).flex_none().pl(12).pr(8).gap(8).items_center()
-        .when(anyMachine, (el) => el.child(this.chip(t, 'db-machine', 'monitor', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { tip: tr('Machine') })))
         .when(Boolean(this.server), (el) => el.child(this.chip(t, 'db-server', 'server', `ssh ${this.server}  ·  ${this.serverEdit ? tr('EDITING PRODUCTION') : tr('read-only')}`, () => {}, { color: this.serverEdit ? t.blocked : t.warn, disabled: true, tip: tr('Server') })))
         .when(!this.server && withDbs && Boolean(this.container), (el) => el.child(this.chip(t, 'db-container', 'database', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { disabled: !many, tip: tr('Worktree') })))
         .child(div().flex_1())
