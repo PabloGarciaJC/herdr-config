@@ -480,7 +480,7 @@ export class Db {
     return v_flex().flex_none().px(12).pt(12).child(v_flex().rounded(10).border_1().border_color(t.border).bg(t.panel2)
       .child(h_flex().h(40).flex_none().pl(12).pr(8).gap(8).items_center()
         .when(Boolean(this.server), (el) => el.child(this.chip(t, 'db-server', 'server', `ssh ${this.server}  ·  ${this.serverEdit ? tr('EDITING PRODUCTION') : tr('read-only')}`, () => {}, { color: this.serverEdit ? t.blocked : t.warn, disabled: true, tip: tr('Server') })))
-        .when(!this.server && withDbs && Boolean(this.container), (el) => el.child(this.chip(t, 'db-container', 'database', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { disabled: !many, tip: tr('Worktree') })))
+        .when(!this.server && withDbs && Boolean(this.container), (el) => el.child(this.chip(t, 'db-container', 'database', where || shortName(this.container), () => {}, { disabled: true, tip: info?.project ? `${tr('Worktree')} · ${info.project}` : tr('Worktree') })))
         .child(div().flex_1())
         .when(withDbs || Boolean(this.server), (el) => el.child(this.editToggle(t)))
         .when(Boolean(this.server) && !this.loginNeeded, (el) => el.child(button(t, 'db-server-login', tr('Login'), (cx) => { this.loginOpen = !this.loginOpen; this.loginError = null; cx.notify() }, { on: this.loginOpen })))
