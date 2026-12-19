@@ -45,8 +45,6 @@ export class PaneHead {
       .child(div().flex_none().max_w(200).truncate().font_medium().text_color(ink).child(name))
       .when(Boolean(shownMachine), (el) => el.child(machineTag(t, shownMachine)))
       .child(div().min_w(0).truncate().text_color(t.dim).child(where))
-      .when(Boolean(p.branch), (el) => el.child(h_flex().flex_none().gap(5).items_center()
-        .child(icon('branch', 12).text_color(t.accent)).child(div().max_w(160).truncate().text_color(t.fg2).child(p.branch))))
       .child(div().flex_1())
       .when(Boolean(p.zoomed), (el) => el.child(h_flex().id(`deck-zoomed-${id}`).flex_none().h(18).px(6).gap(4).items_center().rounded(5)
         .bg(t.accent + '24').text_color(t.accent).text_size(10.5).cursor_pointer().tooltip(tr('Show all panes'))
