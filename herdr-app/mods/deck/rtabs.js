@@ -139,7 +139,8 @@ export class PanelTabs {
           this.move(d.id, p.id)
           cx.notify()
         })
-        .on_click(() => showPanel(p.id))
+        // Like an activity bar: the open page's icon hides the panel, any other shows its page.
+        .on_click(() => (on === p.id ? toggle('deck-right') : showPanel(p.id)))
         .child(icon(RAIL_ICONS[p.id], 17))
         .when(p.id === 'agent' && blocked > 0, (el) => el.child(div().absolute().top(3).right(3).size(6).rounded_full().bg(t.blocked)))))
       )

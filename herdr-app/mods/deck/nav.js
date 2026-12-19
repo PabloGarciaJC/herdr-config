@@ -34,6 +34,7 @@ export const shown = (id) => {
 
 const CENTER_MIN = 320 // what the terminals keep when the window is narrow
 const RIGHT_MIN = 360
+const RAIL_PX = 56 // the page rail, fixed on the window's right edge outside the panel
 let wantedRight = null // { want, set }: the width the panel had before the window got too narrow for it
 
 /** The widest the right panel can be in this window: the window minus the sidebar and some room for the terminals. */
@@ -41,7 +42,7 @@ export function rightMax() {
   const vw = globalThis.window?.viewport_size?.()?.width
   if (!vw) return Infinity
   const left = shown('deck-left') ? (findNode(layout(), 'deck-left')?.size?.px ?? 0) : 0
-  return Math.max(RIGHT_MIN, Math.floor(vw / (settings().zoom ?? 1) - left - CENTER_MIN))
+  return Math.max(RIGHT_MIN, Math.floor(vw / (settings().zoom ?? 1) - left - RAIL_PX - CENTER_MIN))
 }
 
 /** The width the right panel should have now, or null when it fits: narrower when the window shrank, its own width again when there is room. */
