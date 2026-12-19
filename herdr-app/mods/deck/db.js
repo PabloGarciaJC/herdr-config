@@ -5,7 +5,7 @@
 import { div, PathBuilder } from 'gpui-kit'
 import { h_flex, v_flex, Input, Textarea, Scrollbar } from 'gpui-base'
 import { exec, hc, focused, home, writeTextFile, checking, layout, layoutOptions, machines, run, settings, shared, openOverlay, window as win } from 'herdr'
-import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton } from './ui.js'
+import { palette, MONO, label, mono, note, tr, Field, load, save, iconButton, icon } from './ui.js'
 import { activePanel, findNode, here, rightMax } from './nav.js'
 import { shellQuote, myCnf } from './lib/sshhost.js'
 import { remote, pollRemote, sshOpts } from './remote.js'
@@ -462,6 +462,34 @@ export class Db {
       }
       cx.notify()
     }, { danger: !this.serverEdit, on: this.serverEdit })
+  }
+
+  /** A chip like Git's branch: icon, text cut with … when narrow, a click that opens its picker. */
+  chip(t, id, glyph, text, onClick, { color, disabled = false, tip } = {}) {
+    return h_flex().id(id).h(22).px(8).gap(5).min_w(0).items_center().rounded(6).border_1().border_color(t.line2).bg(t.raised)
+      .font_family(MONO).text_size(11).text_color(color ?? t.fg2)
+      .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => onClick()))
+      .when(Boolean(tip), (el) => el.tooltip(tip))
+      .child(icon(glyph, 12).text_color(color ?? t.accent)).child(div().min_w(0).truncate().child(text))
+  }
+
+  /** The header, laid out like Git's: chips and buttons on the first line, the folder on the second. */
+  headCard(t, { info, many, where } = {}) {
+    const anyMachine = machines().some((m) => m.name !== null)
+    const folder = this.server ? (remote()?.cwd ?? '') : (info?.dir ?? here()?.cwd ?? '')
+    const withDbs = Boolean(this.dbs)
+    return v_flex().flex_none().px(12).pt(12).child(v_flex().rounded(10).border_1().border_color(t.border).bg(t.panel2)
+      .child(h_flex().h(40).flex_none().pl(12).pr(8).gap(8).items_center()
+        .when(anyMachine, (el) => el.child(this.chip(t, 'db-machine', 'monitor', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { tip: tr('Machine') })))
+        .when(Boolean(this.server), (el) => el.child(this.chip(t, 'db-server', 'server', `ssh ${this.server}  ·  ${this.serverEdit ? tr('EDITING PRODUCTION') : tr('read-only')}`, () => {}, { color: this.serverEdit ? t.blocked : t.warn, disabled: true, tip: tr('Server') })))
+        .when(!this.server && withDbs && Boolean(this.container), (el) => el.child(this.chip(t, 'db-container', 'database', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { disabled: !many, tip: tr('Worktree') })))
+        .child(div().flex_1())
+        .when(withDbs || Boolean(this.server), (el) => el.child(this.editToggle(t)))
+        .when(Boolean(this.server) && !this.loginNeeded, (el) => el.child(button(t, 'db-server-login', tr('Login'), (cx) => { this.loginOpen = !this.loginOpen; this.loginError = null; cx.notify() }, { on: this.loginOpen })))
+        .when(withDbs, (el) => el.child(iconButton(t, 'db-zoom', this.zoomed ? 'min' : 'max', this.zoomed ? tr('Unzoom') : tr('Zoom'), (_e, cx) => this.toggleZoom(cx), { on: this.zoomed })))
+        .child(iconButton(t, 'db-refresh', 'refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (_e, cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
+      .when(Boolean(folder), (el) => el.child(h_flex().h(28).flex_none().pl(12).pr(8).mt(-6).pb(4).items_center()
+        .child(div().min_w(0).truncate().font_family(MONO).text_size(11).text_color(t.dim).child(folder)))))
   }
 
   serverChip(t) {
@@ -1593,18 +1621,12 @@ export class Db {
     let header = null
 
     // Without databases to show there is no header, but the machine chip stays so one can go back to this computer.
-    const machineBar = () => (machines().some((m) => m.name !== null)
-      ? v_flex().flex_none().px(12).pt(12).child(h_flex().h(40).gap(8).px(10).items_center().rounded(10).border_1().border_color(t.border).bg(t.panel2)
-        .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Machine')))
-        .child(button(t, 'db-machine', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { on: true }))
-        .child(div().flex_1())
-        .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
-      : null)
+    const machineBar = () => this.headCard(t)
     if (this.containers && !this.containers.length) {
       // Nothing to connect to: only a message, no machine bar.
       body.push(note(t, tr('No databases available.')))
     } else if (!this.dbs) {
-      header = this.server ? h_flex().flex_none().px(12).pt(12).child(h_flex().flex_1().h(40).px(10).items_center().rounded(10).border_1().border_color(t.border).bg(t.panel2).child(this.serverChip(t))) : machineBar()
+      header = machineBar()
       if (this.server && (this.loginNeeded || this.loginOpen)) {
         if (this.msg) body.push(note(t, this.msg))
         body.push(this.serverLoginCard(t))
@@ -1615,27 +1637,7 @@ export class Db {
       const many = this.all.length > 1
       const info = this.all.find((c) => c.name === this.container)
       const where = worktreeName(info?.dir)
-      // The left part's width from its texts (mono 11px is about 6.6px a character; each button adds 22px).
-      const headTexts = [machines().some((m) => m.name !== null) ? `Machine ${this.machine ?? 'This computer'}  ⇄` : '',
-        this.server ? `Server ssh ${this.server}  ·  EDITING PRODUCTION Allow editing Login` : `Worktree ${where || shortName(this.container)} · ${info?.project || shortName(this.container)}  ⇄ Allow editing`]
-      const headW = headTexts.reduce((w, x) => w + [...x].length * 6.6, 0) + 90
-      // The left part (machine, server or worktree, container) scrolls sideways when it doesn't fit; the buttons stay.
-      header = v_flex().flex_none().gap(8).px(12).pt(12).child(h_flex().gap(8).px(10).items_center().rounded(10).border_1().border_color(t.border).bg(t.panel2)
-        .child(v_flex().relative().flex_1().min_w(0).h(48).justify_center()
-        .child(h_flex().id('db-head-left').w_full().h(28).items_center().overflow_x_scroll()
-          .on_size_change((size, cx) => { const w = size.width / (settings().zoom ?? 1); if (w !== this.headLeftW) { this.headLeftW = w; cx.notify() } })
-        .child(h_flex().flex_none().min_w(headW).h_full().gap(8).items_center()
-        .when(machines().some((m) => m.name !== null), (el) => el
-          .child(div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Machine')))
-          .child(button(t, 'db-machine', `${this.machine ?? tr('This computer')}  ⇄`, () => this.pickMachine(), { on: true })))
-        .child(this.server
-          ? this.serverChip(t)
-          : div().font_family(MONO).text_size(11).text_color(t.muted).child(tr('Worktree')))
-        .when(!this.server, (el) => el.child(button(t, 'db-container', `${where || shortName(this.container)} · ${info?.project || shortName(this.container)}${many ? '  ⇄' : ''}`, () => this.pickContainer(), { on: true, disabled: !many })).child(this.editToggle(t)))))
-        .when(headW > (this.headLeftW ?? Infinity), (el) => el.child(div().absolute().left_0().right_0().bottom_0().h(10)
-          .child(Scrollbar.horizontal('db-head-left').viewport_from_layout().absolute().inset_0().mode('always')))))
-        .child(iconButton(t, 'db-zoom', this.zoomed ? 'min' : 'max', this.zoomed ? tr('Unzoom') : tr('Zoom'), (_e, cx) => this.toggleZoom(cx), { on: this.zoomed, size: 24, glyph: 14 }))
-        .child(button(t, 'db-refresh', this.busy === 'refresh' ? tr('Reading…') : tr('Refresh'), (cx) => this.refresh(cx), { disabled: this.busy === 'refresh' })))
+      header = this.headCard(t, { info, many, where }).gap(8)
       if (this.editMode) header = header.child(div().px(10).py(6).rounded(6).border_1().border_color(t.warn).font_family(MONO).text_size(11).text_color(t.warn).child(tr('Editing is on: changes are written to the database.')))
       if (this.prompt?.scope === 'top') body.push(this.promptCard(t))
       if (this.writeAsk) body.push(this.writeAskCard(t))
