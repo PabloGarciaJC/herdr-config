@@ -4,7 +4,7 @@ import { h_flex, v_flex } from 'gpui-base'
 import { agents, exec, watchFolder, window, checking, run, openOverlay } from 'herdr'
 import { palette, MONO, iconButton, icon, windowButtons, tr, load, save } from './ui.js'
 import { deckSettingsSpec } from './settings.js'
-import { PANELS, enabledPanels, activePanel, showPanel, togglePanel, here, rightFit, fitRight } from './nav.js'
+import { PANELS, enabledPanels, activePanel, showPanel, togglePanel, panelOpen, here, rightFit, fitRight } from './nav.js'
 import { parseStatusZ } from './lib/gitparse.js'
 
 const RAIL_ICONS = { agent: 'agent-bot', files: 'folder', git: 'branch', db: 'database' }
@@ -156,7 +156,7 @@ export class PanelHead {
       .child(iconButton(t, 'rhead-settings', 'settings', tr('Settings'), () => run('app.settings')))
       .child(iconButton(t, 'rhead-deck', 'sliders', tr('Deck settings'), () => openOverlay(deckSettingsSpec())))
       .child(div().w(1).h(18).mx(4).bg(t.border))
-      .child(iconButton(t, 'rhead-hide', 'panel-right', tr('Hide panel'), () => togglePanel(), { on: true }))
+      .child(iconButton(t, 'rhead-hide', 'panel-right', tr('Hide panel'), () => togglePanel(), { on: panelOpen() }))
       .when(Boolean(window()?.buttons), (el) => el.child(windowButtons(t)))
   }
 }

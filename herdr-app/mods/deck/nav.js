@@ -34,7 +34,7 @@ export const shown = (id) => {
 
 const CENTER_MIN = 320 // what the terminals keep when the window is narrow
 const RIGHT_MIN = 360
-const RAIL_PX = 56 // the page rail: all the right column keeps while the panel is closed
+const CLOSED_PX = 232 // closed, the right column keeps its top bar (the L) and the rail: as wide as the bar's buttons
 let openPx = null // the right column's width before the panel was closed
 let wantedRight = null // { want, set }: the width the panel had before the window got too narrow for it
 
@@ -71,7 +71,7 @@ export function fitRight(px) {
 /** The panel page on show, or null when the right column is hidden. */
 export function activePanel() {
   const root = layout()
-  if (findNode(root, 'deck-rpanel')?.hidden) return null
+  if (findNode(root, 'deck-panel')?.hidden) return null
   const node = findNode(root, 'deck-panel')?.active
   return PANELS.find((p) => p.node === node)?.id ?? 'files'
 }
@@ -83,21 +83,19 @@ export function showPanel(id) {
   if (!panelOpen()) togglePanel()
 }
 
-/** Whether the right panel is open; closed, its column keeps only the page rail. */
-export const panelOpen = () => shown('deck-right') && shown('deck-rpanel')
+/** Whether the right panel's page is on show; closed, its column keeps the top bar and the rail. */
+export const panelOpen = () => shown('deck-right') && shown('deck-panel')
 
-/** Opens or closes the right panel. The rail stays: closing hides the panel and its top bar and narrows the column to the rail. */
+/** Shows or hides the panel's page. The top bar and the rail stay (the L in the corner); the column narrows to the bar. */
 export function togglePanel() {
   if (!shown('deck-right')) run('layout.show', { id: 'deck-right' })
   if (panelOpen()) {
     const px = findNode(layout(), 'deck-right')?.size?.px
-    if (px && px > RAIL_PX) openPx = px
-    run('layout.hide', { id: 'deck-rpanel' })
-    run('layout.hide', { id: 'deck-rhead' })
-    run('layout.resize', { id: 'deck-right', px: RAIL_PX })
+    if (px && px > CLOSED_PX) openPx = px
+    run('layout.hide', { id: 'deck-panel' })
+    run('layout.resize', { id: 'deck-right', px: CLOSED_PX })
   } else {
-    run('layout.show', { id: 'deck-rpanel' })
-    run('layout.show', { id: 'deck-rhead' })
+    run('layout.show', { id: 'deck-panel' })
     run('layout.resize', { id: 'deck-right', px: Math.min(openPx ?? 543, rightMax()) })
   }
 }
