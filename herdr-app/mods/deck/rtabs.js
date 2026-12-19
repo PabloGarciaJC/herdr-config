@@ -4,8 +4,7 @@ import { h_flex, v_flex } from 'gpui-base'
 import { agents, exec, watchFolder, window, checking, run, openOverlay } from 'herdr'
 import { palette, MONO, iconButton, icon, windowButtons, tr, load, save } from './ui.js'
 import { deckSettingsSpec } from './settings.js'
-import { agentList } from './data.js'
-import { PANELS, enabledPanels, activePanel, showPanel, toggle, here, rightFit, fitRight, pickAgent } from './nav.js'
+import { PANELS, enabledPanels, activePanel, showPanel, toggle, here, rightFit, fitRight } from './nav.js'
 import { parseStatusZ } from './lib/gitparse.js'
 
 const RAIL_ICONS = { agent: 'agent-bot', files: 'folder', git: 'branch', db: 'database' }
@@ -149,25 +148,10 @@ export class PanelTabs {
 
 /** The bar over the panel: search, agents that need you, settings, and the panel and window buttons. */
 export class PanelHead {
-  constructor(cx) {
-    cx.timer.every(2_000, (cx) => cx.notify()) // the agents' count follows without a click
-  }
-
   render(cx) {
     const t = palette()
-    const blocked = agentList().filter((a) => a.status === 'blocked')
-    const bell = h_flex().id('rhead-bell').relative().size(28).flex_none().items_center().justify_center().rounded(6)
-      .text_color(blocked.length ? t.blocked : t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(blocked.length ? t.blocked : t.foreground))
-      .tooltip(blocked.length ? tr('{n} agent(s) need you', { n: blocked.length }) : tr('No agent needs you'))
-      .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); if (blocked[0]) pickAgent(blocked[0]); else showPanel('agent') })
-      .child(icon('bell', 15))
-      .when(blocked.length > 0, (el) => el.child(h_flex().absolute().top(0).right(0).min_w(14).h(14).px(3).rounded_full().items_center().justify_center()
-        .bg(t.blocked).text_color(t.chrome).font_family(MONO).text_size(9).font_bold().child(String(Math.min(blocked.length, 9)))))
     return h_flex().id('deck-rhead').size_full().px(8).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .child(div().flex_1())
-      .child(iconButton(t, 'rhead-search', 'search', tr('Search'), () => run('app.palette')))
-      .child(bell)
       .child(iconButton(t, 'rhead-settings', 'settings', tr('Settings'), () => run('app.settings')))
       .child(iconButton(t, 'rhead-deck', 'sliders', tr('Deck settings'), () => openOverlay(deckSettingsSpec())))
       .child(div().w(1).h(18).mx(4).bg(t.border))
