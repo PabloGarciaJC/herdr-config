@@ -34,7 +34,7 @@ export const shown = (id) => {
 
 const CENTER_MIN = 320 // what the terminals keep when the window is narrow
 const RIGHT_MIN = 360
-const CLOSED_PX = 232 // closed, the right column keeps its top bar (the L) and the rail: as wide as the bar's buttons
+const CLOSED_PX = 56 // closed, the right column is the rail under an empty strip of the top bar (the L); the buttons move to the tab bar
 let openPx = null // the right column's width before the panel was closed
 let wantedRight = null // { want, set }: the width the panel had before the window got too narrow for it
 
@@ -86,7 +86,7 @@ export function showPanel(id) {
 /** Whether the right panel's page is on show; closed, its column keeps the top bar and the rail. */
 export const panelOpen = () => shown('deck-right') && shown('deck-panel')
 
-/** Shows or hides the panel's page. The top bar and the rail stay (the L in the corner); the column narrows to the bar. */
+/** Shows or hides the panel's page. The rail and the top strip stay (the L in the corner); the column narrows to the rail. */
 export function togglePanel() {
   if (!shown('deck-right')) run('layout.show', { id: 'deck-right' })
   if (panelOpen()) {
