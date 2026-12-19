@@ -254,6 +254,7 @@ export class Db {
   constructor(cx) {
     this.containers = null // running MySQL/MariaDB container names; null until asked
     this.all = [] // every MySQL/MariaDB container, running or not: { name, project, dir, running }
+    this.stopped = null // the terminal folder's own container when it is not running: { name, project, dir }
     this.seenSel = 0
     this.machine = null // where `docker` runs: null = this computer
     this.server = null // ssh host of the focused terminal: its MySQL replaces the containers (read-only)
@@ -366,11 +367,22 @@ export class Db {
     this.folder = key
     const m = folderMemory(load(FOLDER_KEY, {}), where, folder)
     let container = this.container
+    let fromMemory = Boolean(m)
     if (!this.server) {
-      const own = this.all.find((c) => c.running && c.dir && (folder === c.dir || folder.startsWith(`${c.dir}/`)))?.name
-      container = m?.container && this.containers.includes(m.container) ? m.container : (own ?? this.container)
+      // The folder's own container (its compose folder holds the terminal's; the deepest wins: a worktree over its repo), running or not.
+      const own = this.all.filter((c) => c.dir && (folder === c.dir || folder.startsWith(`${c.dir}/`)))
+        .sort((a, b) => b.dir.length - a.dir.length)[0] ?? null
+      if (own && !own.running) {
+        // Never another folder's databases in its place: say it is stopped.
+        if (this.stopped?.name !== own.name) { this.stopped = own; this.container = null; this.closeDb(); this.dbs = []; cx.notify() }
+        return
+      }
+      this.stopped = null
+      if (own) { container = own.name; fromMemory = m?.container === own.name } // a remembered choice counts only for this folder's container
+      else if (m?.container && this.containers.includes(m.container)) container = m.container
     }
-    const want = { db: m?.db ?? null, table: m?.table ?? null }
+    const want = fromMemory ? { db: m?.db ?? null, table: m?.table ?? null } : { db: null, table: null }
+    if (this.dbs === null || (this.dbs?.length === 0 && container)) { this.container = container; this.closeDb(); this.pending = want; return this.refresh(cx) }
     if (container === this.container && (!want.db || (want.db === this.db && want.table === this.table))) return
     if (container !== this.container) { this.container = container; this.dbs = null }
     if (want.db && want.db === this.db && this.tables) { // same database: only the table changes
@@ -475,12 +487,13 @@ export class Db {
 
   /** The header, laid out like Git's: chips and buttons on the first line, the folder on the second. */
   headCard(t, { info, many, where } = {}) {
-    const folder = this.server ? (remote()?.cwd ?? '') : (info?.dir ?? here()?.cwd ?? '')
-    const withDbs = Boolean(this.dbs)
+    const folder = this.server ? (remote()?.cwd ?? '') : (this.stopped?.dir ?? info?.dir ?? here()?.cwd ?? '')
+    const withDbs = Boolean(this.dbs) && !this.stopped
     return v_flex().flex_none().px(12).pt(12).child(v_flex().rounded(10).border_1().border_color(t.border).bg(t.panel2)
       .child(h_flex().h(40).flex_none().pl(12).pr(8).gap(8).items_center()
         .when(Boolean(this.server), (el) => el.child(this.chip(t, 'db-server', 'server', `ssh ${this.server}  ·  ${this.serverEdit ? tr('EDITING PRODUCTION') : tr('read-only')}`, () => {}, { color: this.serverEdit ? t.blocked : t.warn, disabled: true, tip: tr('Server') })))
-        .when(!this.server && withDbs && Boolean(this.container), (el) => el.child(this.chip(t, 'db-container', 'database', where || shortName(this.container), () => {}, { disabled: true, tip: info?.project ? `${tr('Worktree')} · ${info.project}` : tr('Worktree') })))
+        .when(!this.server && Boolean(this.stopped), (el) => el.child(this.chip(t, 'db-stopped', 'database', `${worktreeName(this.stopped.dir) || shortName(this.stopped.name)}  ·  ${tr('stopped')}`, () => {}, { color: t.warn, disabled: true, tip: this.stopped.name })))
+        .when(!this.server && !this.stopped && withDbs && Boolean(this.container), (el) => el.child(this.chip(t, 'db-container', 'database', where || shortName(this.container), () => {}, { disabled: true, tip: info?.project ? `${tr('Worktree')} · ${info.project}` : tr('Worktree') })))
         .child(div().flex_1())
         .when(withDbs || Boolean(this.server), (el) => el.child(this.editToggle(t)))
         .when(Boolean(this.server) && !this.loginNeeded, (el) => el.child(button(t, 'db-server-login', tr('Login'), (cx) => { this.loginOpen = !this.loginOpen; this.loginError = null; cx.notify() }, { on: this.loginOpen })))
@@ -525,7 +538,9 @@ export class Db {
             .map(([name, project, dir, state]) => ({ name, project, dir, running: state === 'running' }))
         }
         this.containers = this.all.filter((c) => c.running).map((c) => c.name)
-        if (!this.containers.includes(this.container)) this.container = this.containers[0] ?? null
+        if (this.stopped) { // the folder's container was started meanwhile: read it
+          if (this.containers.includes(this.stopped.name)) { this.container = this.stopped.name; this.stopped = null } else this.container = null
+        } else if (!this.containers.includes(this.container)) this.container = this.containers[0] ?? null
         if (this.container) {
           const t = await this.query('information_schema', DB_LIST_SQL)
           this.dbs = t.rows.map((r) => ({ name: r[0], mb: r[1], tables: r[2] }))
@@ -1620,7 +1635,10 @@ export class Db {
 
     // Without databases to show there is no header, but the machine chip stays so one can go back to this computer.
     const machineBar = () => this.headCard(t)
-    if (this.containers && !this.containers.length) {
+    if (this.stopped && !this.server) {
+      header = this.headCard(t)
+      body.push(note(t, tr('{name} is stopped: start it (make up) to read its databases.', { name: this.stopped.name })))
+    } else if (this.containers && !this.containers.length) {
       // Nothing to connect to: only a message, no machine bar.
       body.push(note(t, tr('No databases available.')))
     } else if (!this.dbs) {
