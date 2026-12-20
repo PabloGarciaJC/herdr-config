@@ -5,6 +5,7 @@ ITEMS="
 herdr-app/mods/deck|$HERDR/mods/deck
 herdr-app/mods/deck-git|$HERDR/mods/deck-git
 herdr-app/mods/deck-browser|$HERDR/mods/deck-browser
+herdr-app/mods/open-links|$HERDR/mods/open-links
 herdr-app/layouts/deck.json|$HERDR/layouts/deck.json
 herdr-app/layouts/deck.svg|$HERDR/layouts/deck.svg
 herdr-app/layouts/.state/deck.json|$HERDR/layouts/.state/deck.json

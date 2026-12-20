@@ -1,6 +1,5 @@
 {
   "id": "rc8279f13034061a090576b753bccd70b",
-  "type": "row",
   "options": {
     "panel_files": {
       "kind": "switch",
@@ -81,6 +80,7 @@
       ]
     }
   },
+  "type": "row",
   "children": [
     {
       "id": "root",
@@ -173,15 +173,10 @@
             {
               "id": "deck-main",
               "type": "column",
-              "resizable": false,
               "children": [
                 {
                   "id": "deck-top",
                   "type": "row",
-                  "size": {
-                    "px": 40
-                  },
-                  "resizable": false,
                   "children": [
                     {
                       "id": "deck-tabs",
@@ -209,20 +204,18 @@
                       "size": {
                         "px": 152
                       },
-                      "window_drag": true,
-                      "resizable": false
+                      "resizable": false,
+                      "window_drag": true
                     }
-                  ]
+                  ],
+                  "size": {
+                    "px": 40
+                  },
+                  "resizable": false
                 },
                 {
                   "id": "deck-lower",
                   "type": "row",
-                  "divider": {
-                    "width": 1,
-                    "color": "border",
-                    "hover": "accent",
-                    "active": "accent"
-                  },
                   "children": [
                     {
                       "id": "deck-center",
@@ -367,12 +360,19 @@
                       "size": {
                         "px": 56
                       },
-                      "resizable": false,
-                      "background": "chrome"
+                      "background": "chrome",
+                      "resizable": false
                     }
-                  ]
+                  ],
+                  "divider": {
+                    "width": 1,
+                    "color": "border",
+                    "hover": "accent",
+                    "active": "accent"
+                  }
                 }
-              ]
+              ],
+              "resizable": false
             }
           ],
           "divider": {
@@ -411,5 +411,8 @@
   "divider": {
     "width": 1,
     "color": "border"
-  }
+  },
+  "link_handlers": [
+    "open-links"
+  ]
 }
