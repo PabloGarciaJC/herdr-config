@@ -136,9 +136,10 @@ export function machineTag(t, name, extra) {
 
 export function emptyBox(t, big, sub) {
   return div().size_full().flex().items_center().justify_center().p(24)
-    .child(div().px(18).py(14).rounded(10).border_1().border_color(t.line2).bg(t.surface).flex().flex_col().gap(8).items_center()
-      .child(div().text_size(15).font_medium().text_color(t.foreground).child(big))
-      .when(Boolean(sub), (el) => el.child(mono(t, sub, 12, t.muted).text_center())))
+    // Never wider than the panel: a long line (a branch and its upstream) wraps inside the box.
+    .child(div().max_w_full().min_w(0).px(18).py(14).rounded(10).border_1().border_color(t.line2).bg(t.surface).flex().flex_col().gap(8).items_center()
+      .child(div().max_w_full().text_center().text_size(15).font_medium().text_color(t.foreground).child(big))
+      .when(Boolean(sub), (el) => el.child(mono(t, sub, 12, t.muted).max_w_full().text_center())))
 }
 
 /** A part's remembered choice (localStorage, shared by every copy of the mod). */
